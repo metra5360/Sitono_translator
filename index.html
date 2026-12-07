@@ -50,8 +50,11 @@ label{display:block;font-size:.9rem;color:var(--muted);margin:10px 0 4px}
 ul{list-style:none;margin:12px 0 0;padding:0}
 li{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);align-items:center}
 li b{color:var(--accent)}
-.frow{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;margin-bottom:8px}
-@media (max-width:600px){.frow{grid-template-columns:1fr 1fr}.frow button{grid-column:span 2}}
+.frow{display:grid;grid-template-columns:1fr 1fr 1fr auto auto;gap:8px;margin-bottom:8px;align-items:center}
+.frow .fposs{display:flex;gap:5px;align-items:center;margin:0;font-size:13px;cursor:pointer;white-space:nowrap}
+.frow .fposs input{width:auto;margin:0}
+.frow .fposs[hidden]{display:none}
+@media (max-width:600px){.frow{grid-template-columns:1fr 1fr}.frow button,.frow .fposs{grid-column:span 2}}
 .acts{display:flex;flex-shrink:0}
 .io{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0}
 .pop{margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
@@ -241,7 +244,7 @@ li span{overflow-wrap:anywhere}
     <label>Інші форми слова (необов'язково)</label>
     <div id="forms"></div>
     <button type="button" id="addFormBtn">Додати форму</button>
-    <p class="note">Для неправильних форм: впишіть українську форму («мене», «пишу») і оберіть відмінок (для іменників, прикметників, займенників) або форму дієслова (я, ти, минулий час тощо), тоді сітонська форма утвориться із закінчення. Можна й вписати сітонську форму самому, вона має пріоритет.</p>
+    <p class="note">Для неправильних форм: впишіть українську форму («мене», «пишу») і оберіть відмінок (для іменників, прикметників, займенників) або форму дієслова (я, ти, минулий час тощо), тоді сітонська форма утвориться із закінчення. Можна й вписати сітонську форму самому, вона має пріоритет. Для займенника біля кожної форми є позначка «присвійний» (мого, твоєму, його…): така форма перед іменником чи прикметником отримує довге тире «—», приклеєне до обох слів, замість «'a». Якщо форму не додано сюди, програма вгадує присвійні форми за закінченням.</p>
     <div class="msg" id="msg" role="status"></div>
     <div class="btns">
       <button id="saveBtn" class="primary">Зберегти</button>
@@ -1976,6 +1979,32 @@ var FIREBASE_CONFIG = {
   /* ---------- adjective marking: only clear cases, a doubtful word stays as it is ---------- */
   function kindsOf(l){ var r = []; l.forEach(function(x){ if(x.k && r.indexOf(x.k) < 0) r.push(x.k); }); return r; }
   function uniq(a){ return a.filter(function(v, i){ return v && a.indexOf(v) === i; }); }
+  // possessive pronoun forms: the «присвійний» mark of a form typed by the user decides; for other forms the endings are used
+  var POSS_LEM = {"мій": 1, "твій": 1, "свій": 1, "наш": 1, "ваш": 1, "їхній": 1, "його": 1, "її": 1, "їх": 1};
+  var POSS_RE = /^((мо|тво|сво)(го|єму|їм|єї|єю|ю|їх|їми)|(наш|ваш)(ого|ому|им|ої|ій|у|ою|их|ими)|їхн(ього|ьому|ім|ьої|ій|ю|ьою|іх|іми)|його|її|їх)$/;
+  function guessPoss(src, cl, lem){
+    return POSS_RE.test(src) || !!(lem && POSS_LEM[lem]) || (cl || []).some(function(x){ return !!x.w && (x.w.uk || []).some(function(u){ return !!POSS_LEM[norm(u)]; }); });
+  }
+  function possOf(it){
+    var s0 = norm(it.src), typed = null;
+    (it.cl || []).forEach(function(x){
+      if(x.w) (x.w.forms || []).forEach(function(f){ if(!typed && norm(f.uk) === s0 && typeof f.poss === "boolean") typed = f; });
+    });
+    return typed ? typed.poss : guessPoss(s0, it.cl);
+  }
+  // a possessive word itself (мій, моя, мої…): marked through any of its forms, or recognised by its dictionary word
+  function possWord(it){
+    var s0 = norm(it.src), anyP = false, typed = null;
+    (it.cl || []).forEach(function(x){
+      if(!x.w) return;
+      (x.w.forms || []).forEach(function(f){
+        if(f.poss === true) anyP = true;
+        if(!typed && norm(f.uk) === s0 && typeof f.poss === "boolean") typed = f;
+      });
+    });
+    if(typed) return typed.poss;
+    return anyP || guessPoss(s0, it.cl);
+  }
   function hyRole(it){
     if(!it || !it.w || it.n !== 1) return "";
     var t = norm(it.src), only = function(k){ return it.ks.length > 0 && it.ks.every(function(x){ return x === k; }); };
@@ -1996,7 +2025,14 @@ var FIREBASE_CONFIG = {
   function hyRender(items){
     var gap = function(a, b){ return a >= 0 && b < items.length && b === a + 2 && items[a].w && items[b].w && items[a + 1].sep !== undefined && /^\s+$/.test(items[a + 1].sep); };
     var rel = function(k){ return k >= 0 && k < items.length ? hyRole(items[k]) : ""; };
-    var colon = {}, apos = {}, skip = {}, j;
+    var colon = {}, apos = {}, hyph = {}, skip = {}, j, DASH = "—";   // DASH: the long dash after a possessive pronoun
+    // a FORM of a pronoun (мене, тобі, мого…: not the nominative) before a noun or an adjective takes no 'a;
+    // a form of a possessive pronoun (мого, твоєму, нашої, його, її…) takes «-» instead of 'a
+    var isPronForm = function(it){
+      return !!it && !!it.cl && it.cl.length > 0 && it.cl.every(function(x){ return x.k === "pron" && !!x.c && x.c.charAt(0) !== "n" && x.c !== "abbr"; });
+    };
+    // "a" = ending 'a, "-" = hyphen, "" = nothing
+    var pronMark = function(it, r){ return r !== "pron" || !isPronForm(it) ? "a" : (possOf(it) ? "-" : ""); };
     // a word that is an adjective and also a form of a noun (права = правий + право): it counts as an adjective when it agrees with the next word
     var adjOnly = function(it){ return {cl: (it.cl || []).filter(function(x){ return x.k === "adj"; })}; };
     var mixedAdj = function(k){
@@ -2037,18 +2073,38 @@ var FIREBASE_CONFIG = {
         }
         continue;
       }
+      if(r === "det" && !items[j].unk && possWord(items[j])){
+        // a possessive word in its basic form («мій рік»): «-» before a noun or an adjective
+        var kd = skipW(j, SKIP_N), rd = rel(kd + 2);
+        if(gap(kd, kd + 2) && (rd === "noun" || rd === "adj")){
+          hyph[j] = 1; if(kd === j) skip[j + 1] = 1;
+          var mvD = markMoved(j, kd, SKIP_N);
+          if(items[j].info) items[j].info.hy = "Додано «—» замість 'a (присвійний займенник): після слова " + (kd > j ? "" : "одразу ") + "стоїть " + (rd === "adj" ? "прикметник" : "іменник") + " «" + items[kd + 2].src + "»." + (mvD ? " Слова " + mvD + " перенесено після нього." : "");
+        }
+        continue;
+      }
       var kn2 = (r === "noun" || r === "pron" || r === "subj") && !items[j].unk ? skipW(j, SKIP_N) : j;
       if((r === "noun" || r === "pron" || r === "subj") && !items[j].unk && gap(kn2, kn2 + 2) && rel(kn2 + 2) === "adj" && !colon[kn2 + 2] && hyAgree(items[kn2 + 2], items[j])){
-        apos[j] = 1;
-        var mvN = markMoved(j, kn2, SKIP_N);
-        if(items[j].info) items[j].info.hy = "Додано 'a: після слова " + (kn2 > j ? "" : "одразу ") + "стоїть прикметник «" + items[kn2 + 2].src + "»." + (mvN ? " Слова " + mvN + " перенесено після нього." : "");
+        var pmN = pronMark(items[j], r);
+        if(pmN === ""){
+          if(items[j].info) items[j].info.hy = "Без 'a: «" + items[j].src + "» — це форма займенника (не називний відмінок), тому перед прикметником «" + items[kn2 + 2].src + "» 'a не додається.";
+        } else {
+          if(pmN === "-"){ hyph[j] = 1; if(kn2 === j) skip[j + 1] = 1; } else apos[j] = 1;
+          var mvN = markMoved(j, kn2, SKIP_N);
+          if(items[j].info) items[j].info.hy = (pmN === "-" ? "Додано «—» замість 'a (форма присвійного займенника): " : "Додано 'a: ") + "після слова " + (kn2 > j ? "" : "одразу ") + "стоїть прикметник «" + items[kn2 + 2].src + "»." + (mvN ? " Слова " + mvN + " перенесено після нього." : "");
+        }
       } else if((r === "pron" || r === "subj") && !items[j].unk){
         // pronoun + noun has the same structure: «він'a лікар», «він'a не лікар»; no agreement is checked
         var kp = skipW(j, SKIP_N);
         if(gap(kp, kp + 2) && rel(kp + 2) === "noun"){
-          apos[j] = 1;
-          var mvP = markMoved(j, kp, SKIP_N);
-          if(items[j].info) items[j].info.hy = "Додано 'a: після займенника " + (kp > j ? "" : "одразу ") + "стоїть іменник «" + items[kp + 2].src + "»." + (mvP ? " Слова " + mvP + " перенесено після нього." : "");
+          var pmP = pronMark(items[j], r);
+          if(pmP === ""){
+            if(items[j].info) items[j].info.hy = "Без 'a: «" + items[j].src + "» — це форма займенника (не називний відмінок), тому перед іменником «" + items[kp + 2].src + "» 'a не додається.";
+          } else {
+            if(pmP === "-"){ hyph[j] = 1; if(kp === j) skip[j + 1] = 1; } else apos[j] = 1;
+            var mvP = markMoved(j, kp, SKIP_N);
+            if(items[j].info) items[j].info.hy = (pmP === "-" ? "Додано «—» замість 'a (форма присвійного займенника): " : "Додано 'a: ") + "після займенника " + (kp > j ? "" : "одразу ") + "стоїть іменник «" + items[kp + 2].src + "»." + (mvP ? " Слова " + mvP + " перенесено після нього." : "");
+          }
         }
       }
     }
@@ -2090,7 +2146,7 @@ var FIREBASE_CONFIG = {
     var out = "";
     var rw = function(it, i){
       if(it.unk) return '<span class="unk" title="Немає в словнику">' + esc(it.src) + '</span>';
-      var t = apos[i] ? it.text.split(" / ").map(function(x){ return x + "'a"; }).join(" / ") : it.text;
+      var t = apos[i] ? it.text.split(" / ").map(function(x){ return x + "'a"; }).join(" / ") : hyph[i] ? it.text.split(" / ").map(function(x){ return x + DASH; }).join(" / ") : it.text;
       return spanOf(it.info, it.src, t, it.cls);
     };
     items.forEach(function(it, i){
@@ -2131,13 +2187,15 @@ var FIREBASE_CONFIG = {
       Array.prototype.splice.apply(items, [cur, 0].concat(ins));
     }
   }
-  // Sitono -> Ukrainian: «tosi:wamu» is read as two words, the ending 'a is dropped (order stays the same)
+  // Sitono -> Ukrainian: «tosi:wamu» is read as two words, the ending 'a (or the hyphen after a possessive pronoun form) is dropped (order stays the same)
   function splitHy(parts){
     var r = [];
     r.mk = {};                                 // positions of the words that had the ending 'a
     parts.forEach(function(q, qi){
       if(q === ":" && isW(parts[qi - 1] || "") && isW(parts[qi + 1] || "")){ r.push(" "); return; }
-      var m = isW(q) && !ridx[norm(q)] && /^(.+?)['’ʼ]a$/i.exec(q);
+      // a long dash between two words written together («tosi—wamu»): the first word had the possessive ending, read as two words
+      if((q === "—" || q === "–") && isW(parts[qi - 1] || "") && isW(parts[qi + 1] || "")){ if(r.length && isW(r[r.length - 1]) && !ridx[norm(parts[qi - 1])]) r.mk[r.length - 1] = true; r.push(" "); return; }
+      var m = isW(q) && !ridx[norm(q)] && (/^(.+?)['’ʼ]a$/i.exec(q) || /^([^-]+?)-$/.exec(q));
       if(m) r.mk[r.length] = true;
       r.push(m ? m[1] : q);
     });
@@ -2441,23 +2499,29 @@ var FIREBASE_CONFIG = {
     sel.title = list.length ? "" : "Оберіть тип слова (дієслово, іменник…), щоб вибирати форму";
     sel.value = list.some(function(o){ return o.k === val; }) ? val : "";
   }
-  function formRow(uk, si, c){
+  function formRow(uk, si, c, poss){
     var d = document.createElement("div");
     d.className = "frow";
     d.innerHTML = '<input type="text" class="fuk" placeholder="українською, напр. любиш" autocomplete="off">' +
       '<select class="fc" aria-label="Форма слова"></select>' +
       '<input type="text" class="fsi" placeholder="сітонською (необов\'язково)" autocomplete="off">' +
+      '<label class="fposs" title="Присвійний займенник (мого, твоєму, його…): перед іменником чи прикметником отримує довге тире «—» (без пробілів) замість «\'a»"><input type="checkbox" class="fp"> присвійний</label>' +
       '<button type="button" class="ghost" aria-label="Прибрати форму">✕</button>';
     d.querySelector(".fuk").value = uk || "";
     d.querySelector(".fsi").value = si || "";
     fillSelect(d.querySelector(".fc"), $("kindSel").value, c);
-    d.querySelector("button").onclick = function(){ d.remove(); };
+    d.querySelector(".fposs").hidden = $("kindSel").value !== "pron";
+    // an old form without the mark: show what the program would guess, so it can be corrected
+    d.querySelector(".fp").checked = typeof poss === "boolean" ? poss : (!!uk && guessPoss(norm(uk), [], norm(($("ukInput").value || "").split(",")[0])));
+    d.querySelector(".ghost").onclick = function(){ d.remove(); };
     $("forms").appendChild(d);
     return d;
   }
   function readForms(){
     return Array.prototype.map.call(document.querySelectorAll("#forms .frow"), function(r){
-      return {uk: r.querySelector(".fuk").value.trim(), si: r.querySelector(".fsi").value.trim(), c: r.querySelector(".fc").value};
+      var o = {uk: r.querySelector(".fuk").value.trim(), si: r.querySelector(".fsi").value.trim(), c: r.querySelector(".fc").value};
+      if($("kindSel").value === "pron") o.poss = r.querySelector(".fp").checked;
+      return o;
     }).filter(function(f){ return f.uk; });
   }
   function resetForm(){
@@ -2489,7 +2553,7 @@ var FIREBASE_CONFIG = {
     setDerBox(kindOf(w));
     $("stemBox").hidden = kindOf(w) !== "noun";
     $("nomBox").hidden = ["noun","adj","pron"].indexOf(kindOf(w)) < 0;
-    (w.forms || []).forEach(function(f){ formRow(f.uk, f.si, f.c); });
+    (w.forms || []).forEach(function(f){ formRow(f.uk, f.si, f.c, f.poss); });
     $("saveBtn").textContent = "Зберегти зміни";
     $("addBox").scrollIntoView({block: "start"});
   }
@@ -2564,6 +2628,7 @@ var FIREBASE_CONFIG = {
     Array.prototype.forEach.call(document.querySelectorAll("#forms .fc"), function(sel){
       fillSelect(sel, $("kindSel").value, sel.value);
     });
+    Array.prototype.forEach.call(document.querySelectorAll("#forms .fposs"), function(l){ l.hidden = $("kindSel").value !== "pron"; });
   });
   $("endToggle").onclick = function(){ $("endBox").classList.toggle("open"); };
   $("endRows").innerHTML = VERB_ROWS.map(function(r){
@@ -2836,7 +2901,7 @@ var FIREBASE_CONFIG = {
       var si = String(w.si).trim();
       var uk = (Array.isArray(w.uk) ? w.uk : String(w.uk || "").split("|")).map(function(u){ return String(u).trim(); }).filter(Boolean);
       if(!si || !uk.length) return;
-      var forms = (w.forms || []).filter(function(f){ return f && f.uk; }).map(function(f){ return {uk: String(f.uk), si: String(f.si || ""), c: String(f.c || "")}; });
+      var forms = (w.forms || []).filter(function(f){ return f && f.uk; }).map(function(f){ var o = {uk: String(f.uk), si: String(f.si || ""), c: String(f.c || "")}; if(typeof f.poss === "boolean") o.poss = f.poss; return o; });
       var key = norm(si), m = byKey[key];
       if(m){
         uk.forEach(function(u){ if(m.uk.map(norm).indexOf(norm(u)) < 0) m.uk.push(u); });
