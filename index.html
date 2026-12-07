@@ -2005,6 +2005,12 @@ var FIREBASE_CONFIG = {
     if(typed) return typed.poss;
     return anyP || guessPoss(s0, it.cl);
   }
+  // pronoun-like words that stand before a noun (цей, той, весь, кожен, всі, ці, деякі…): everything in the lists of such words except the numerals
+  var NUMDET = setOf("один одна одне два дві три чотири обидва обидві");
+  function pronDet(it){
+    var t = norm(it.src);
+    return (!!PL[t] || !!SG[t]) && !NUMDET[t] && (it.ks || []).indexOf("num") < 0;
+  }
   function hyRole(it){
     if(!it || !it.w || it.n !== 1) return "";
     var t = norm(it.src), only = function(k){ return it.ks.length > 0 && it.ks.every(function(x){ return x === k; }); };
@@ -2066,20 +2072,21 @@ var FIREBASE_CONFIG = {
       if(r === "subj" && !items[j].unk && norm(items[j].src) === "це"){
         // «це» takes 'a before a noun or an adjective, also when «є» or «не» stand between them («це є красиве щось», «це не красиве»); no agreement is checked
         var ke = skipW(j, SKIP_THIS), tg = ke + 2, rt = rel(tg);
-        if(gap(ke, tg) && (rt === "adj" || rt === "noun" || rt === "pron")){
+        var tgPoss = rt === "det" && gap(ke, tg) && possWord(items[tg]);   // «це мій ранок»: a possessive word is a target, the dash after it is a separate rule
+        if(gap(ke, tg) && (rt === "adj" || rt === "noun" || rt === "pron" || tgPoss)){
           apos[j] = 1;
           var mvT = markMoved(j, ke, SKIP_THIS);
-          if(items[j].info) items[j].info.hy = "Додано 'a: після «це» " + (ke > j ? "(через «є» чи «не») " : "") + "стоїть " + (rt === "adj" ? "прикметник" : "іменник чи займенник") + " «" + items[tg].src + "»." + (mvT ? " Слова " + mvT + " перенесено після нього." : "");
+          if(items[j].info) items[j].info.hy = "Додано 'a: після «це» " + (ke > j ? "(через «є» чи «не») " : "") + "стоїть " + (rt === "adj" ? "прикметник" : tgPoss ? "присвійне слово" : "іменник чи займенник") + " «" + items[tg].src + "»." + (mvT ? " Слова " + mvT + " перенесено після нього." : "");
         }
         continue;
       }
-      if(r === "det" && !items[j].unk && possWord(items[j])){
-        // a possessive word in its basic form («мій рік»): «-» before a noun or an adjective
+      if(r === "det" && !items[j].unk && (possWord(items[j]) || pronDet(items[j]))){
+        // a possessive or other pronoun-like word («мій рік», «цей рік», «кожен день»): the dash before a noun or an adjective
         var kd = skipW(j, SKIP_N), rd = rel(kd + 2);
         if(gap(kd, kd + 2) && (rd === "noun" || rd === "adj")){
           hyph[j] = 1; if(kd === j) skip[j + 1] = 1;
           var mvD = markMoved(j, kd, SKIP_N);
-          if(items[j].info) items[j].info.hy = "Додано «—» замість 'a (присвійний займенник): після слова " + (kd > j ? "" : "одразу ") + "стоїть " + (rd === "adj" ? "прикметник" : "іменник") + " «" + items[kd + 2].src + "»." + (mvD ? " Слова " + mvD + " перенесено після нього." : "");
+          if(items[j].info) items[j].info.hy = "Додано «—» замість 'a (" + (possWord(items[j]) ? "присвійний займенник" : "займенник") + "): після слова " + (kd > j ? "" : "одразу ") + "стоїть " + (rd === "adj" ? "прикметник" : "іменник") + " «" + items[kd + 2].src + "»." + (mvD ? " Слова " + mvD + " перенесено після нього." : "");
         }
         continue;
       }
@@ -2096,7 +2103,7 @@ var FIREBASE_CONFIG = {
       } else if((r === "pron" || r === "subj") && !items[j].unk){
         // pronoun + noun has the same structure: «він'a лікар», «він'a не лікар»; no agreement is checked
         var kp = skipW(j, SKIP_N);
-        if(gap(kp, kp + 2) && rel(kp + 2) === "noun"){
+        if(gap(kp, kp + 2) && (rel(kp + 2) === "noun" || (rel(kp + 2) === "det" && possWord(items[kp + 2])))){
           var pmP = pronMark(items[j], r);
           if(pmP === ""){
             if(items[j].info) items[j].info.hy = "Без 'a: «" + items[j].src + "» — це форма займенника (не називний відмінок), тому перед іменником «" + items[kp + 2].src + "» 'a не додається.";
