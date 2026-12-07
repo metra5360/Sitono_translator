@@ -107,6 +107,11 @@ li span{overflow-wrap:anywhere}
  
   <section id="endBox" class="form" style="padding:18px;margin-top:0;margin-bottom:18px;border:1px solid var(--line)">
     <h2>Закінчення слів</h2>
+    <div class="tabs" id="endTabs">
+      <button type="button" id="endTabMain" aria-pressed="true">Закінчення</button>
+      <button type="button" id="endTabPron" aria-pressed="false">Займенники</button>
+    </div>
+    <div id="endMain">
     <p class="note">Одні закінчення для всіх дієслів, які ви позначите як дієслова. Сітонське дієслово записуйте в інфінітиві: якщо інфінітив — <b>amis</b> і закінчення інфінітива <b>is</b>, то основа <b>am</b>, а «я» з закінченням <b>ie</b> дасть <b>amie</b>. Порожнє закінчення — ця форма не створюється.</p>
     <h3>Дієслова</h3>
     <div id="endRows"></div>
@@ -148,6 +153,12 @@ li span{overflow-wrap:anywhere}
     <div class="erow"><label for="end_nummil" style="margin:0">Слово «мільйон» (без нього числа від 1 000 000 не утворюються)</label><input type="text" id="end_nummil" data-k="nummil" autocomplete="off"></div>
     <div class="erow"><label for="end_numbil" style="margin:0">Слово «мільярд» (без нього числа від 1 000 000 000 не утворюються)</label><input type="text" id="end_numbil" data-k="numbil" autocomplete="off"></div>
     <p class="note">Приклади (якщо 4 = <b>4</b>, 5 = <b>5</b>, 2 = <b>det</b>): 50 → <b>5ro</b>, 54 → <b>5ro:so:4</b>, 200 → <b>detsofan</b>, 250 → <b>detsofan:so:5ro</b>, 254 → <b>detsofan:so:5ro:so:4</b>.</p>
+    </div>
+    <div id="endPronBox" hidden>
+      <h3>Займенники</h3>
+      <p class="note">Допоміжне слово, яке при перекладі на сітонську ставиться замість «він» і «вона». Наприклад: «Купи цю машину. Вона класна»: слово «машину» вже згадано, тому замість «вона» можна поставити це слово. У перекладі біля «він» і «вона» показано обидва варіанти через «/»: допоміжне слово та звичайний займенник. Клікніть на слово, щоб обрати один із них. Порожнє поле означає, що «він» і «вона» перекладаються як звичайно.</p>
+      <div class="erow"><label for="end_pronhe" style="margin:0">Слово замість «він» / «вона» (сітонською)</label><input type="text" id="end_pronhe" data-k="pronhe" autocomplete="off"></div>
+    </div>
   </section>
  
   <section id="addBox" class="form" style="padding:18px;margin-top:0;border:1px solid var(--line)">
@@ -2281,6 +2292,21 @@ var FIREBASE_CONFIG = {
         i++;
       }
     }
+    // «він» / «вона»: both the helper word (tab «Займенники») and the usual pronoun are shown, the person picks one in the popup
+    var helperHe = (endings.pronhe || "").trim(), occ = 0;
+    if(helperHe) items.forEach(function(it){
+      var q = it.w && !it.sep && it.src ? norm(it.src) : "";
+      if(q !== "він" && q !== "вона") return;
+      var key = "p:" + (occ++) + "|" + q, base = it.unk ? "" : (it.text || ""), hText = matchCase(helperHe, it.src), ov = overrides[key];
+      var alts = [{text: hText, id: "h", label: "допоміжне слово (вкладка «Займенники»)", on: false, rel: false, from: ""}];
+      if(base) alts.push({text: base, id: "p", label: "звичайний займенник", on: false, rel: false, from: ""});
+      var pick = (ov === "p" && base) ? "p" : (ov === "h" || !base) ? "h" : "";
+      alts.forEach(function(a){ a.on = a.id === pick; });
+      it.text = pick === "h" ? hText : pick === "p" ? base : hText + " / " + base;
+      it.cls = pick ? "" : "amb"; it.unk = 0; it.n = 1;
+      it.ks = it.ks && it.ks.length ? it.ks : ["pron"];
+      it.info = {src: it.src, key: key, amb: !pick, why: [], alts: alts, hy: "Замість «" + it.src + "» можна поставити допоміжне слово (вкладка «Займенники» у «Закінчення слів») або звичайний займенник."};
+    });
     $("result").innerHTML = text.trim() ? hyRender(items) : "";
   }
  
@@ -2660,6 +2686,13 @@ var FIREBASE_CONFIG = {
     else endings[k] = v;
     clearTimeout(endT); endT = setTimeout(persistEndings, 400); refresh();
   });
+  function endTab(pron){
+    $("endMain").hidden = pron; $("endPronBox").hidden = !pron;
+    $("endTabMain").setAttribute("aria-pressed", pron ? "false" : "true");
+    $("endTabPron").setAttribute("aria-pressed", pron ? "true" : "false");
+  }
+  $("endTabMain").onclick = function(){ endTab(false); };
+  $("endTabPron").onclick = function(){ endTab(true); };
   /* ---------- editor of extra tenses ---------- */
   var tenseSig = null;
   function newTid(){ return "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
@@ -2778,7 +2811,7 @@ var FIREBASE_CONFIG = {
       var el = $("end_" + r.k);
       if(document.activeElement !== el) el.value = endings[r.k] || "";
     });
-    ["adjcmp", "adjsup", "advend", "adjnom", "futword", "condword", "numro", "numso", "numfan", "numthou", "nummil", "numbil", "qword"].forEach(function(k){
+    ["adjcmp", "adjsup", "advend", "adjnom", "futword", "condword", "numro", "numso", "numfan", "numthou", "nummil", "numbil", "qword", "pronhe"].forEach(function(k){
       var el = $("end_" + k);
       if(el && document.activeElement !== el) el.value = endings[k] || "";
     });
