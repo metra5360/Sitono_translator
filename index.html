@@ -265,7 +265,7 @@ li span{overflow-wrap:anywhere}
     <label>Інші форми слова (необов'язково)</label>
     <div id="forms"></div>
     <button type="button" id="addFormBtn">Додати форму</button>
-    <p class="note">Для неправильних форм: впишіть українську форму («мене», «пишу») і оберіть відмінок (для іменників, прикметників, займенників) або форму дієслова (я, ти, минулий час тощо), тоді сітонська форма утвориться із закінчення. Можна й вписати сітонську форму самому, вона має пріоритет. Для займенника біля кожної форми є позначка «присвійний» (мого, твоєму, його…): така форма перед іменником чи прикметником отримує довге тире «—», приклеєне до обох слів, замість «'a». Якщо форму не додано сюди, програма вгадує присвійні форми за закінченням.</p>
+    <p class="note">Для неправильних форм: впишіть українську форму («мене», «пишу») і оберіть відмінок (для іменників, прикметників, займенників) або форму дієслова (я, ти, минулий час тощо), тоді сітонська форма утвориться із закінчення. Можна й вписати сітонську форму самому, вона має пріоритет. Для займенника біля кожної форми є позначка «присвійний» (мого, твоєму, його…): така форма перед іменником чи прикметником отримує двокрапку «:», приклеєну до обох слів, замість «'a». Якщо форму не додано сюди, програма вгадує присвійні форми за закінченням.</p>
     <div class="msg" id="msg" role="status"></div>
     <div class="btns">
       <button id="saveBtn" class="primary">Зберегти</button>
@@ -2072,7 +2072,7 @@ var FIREBASE_CONFIG = {
   function hyRender(items){
     var gap = function(a, b){ return a >= 0 && b < items.length && b === a + 2 && items[a].w && items[b].w && items[a + 1].sep !== undefined && /^\s+$/.test(items[a + 1].sep); };
     var rel = function(k){ return k >= 0 && k < items.length ? hyRole(items[k]) : ""; };
-    var colon = {}, apos = {}, hyph = {}, skip = {}, j, DASH = "—";   // DASH: the long dash after a possessive pronoun
+    var colon = {}, apos = {}, hyph = {}, skip = {}, j, DASH = ":";   // DASH: the colon after a possessive or other pronoun-like word
     // a FORM of a pronoun (мене, тобі, мого…: not the nominative) before a noun or an adjective takes no 'a;
     // a form of a possessive pronoun (мого, твоєму, нашої, його, її…) takes «-» instead of 'a
     var isPronForm = function(it){
@@ -2113,11 +2113,11 @@ var FIREBASE_CONFIG = {
       if(r === "subj" && !items[j].unk && norm(items[j].src) === "це"){
         // «це» takes 'a before a noun or an adjective, also when «є» or «не» stand between them («це є красиве щось», «це не красиве»); no agreement is checked
         var ke = skipW(j, SKIP_THIS), tg = ke + 2, rt = rel(tg);
-        var tgPoss = rt === "det" && gap(ke, tg) && possWord(items[tg]);   // «це мій ранок»: a possessive word is a target, the dash after it is a separate rule
+        var tgPoss = rt === "det" && gap(ke, tg) && (possWord(items[tg]) || pronDet(items[tg]));   // «це мій ранок», «це цей ранок»: a possessive or pronoun-like word is a target, the colon after it is a separate rule
         if(gap(ke, tg) && (rt === "adj" || rt === "noun" || rt === "pron" || tgPoss)){
           apos[j] = 1;
           var mvT = markMoved(j, ke, SKIP_THIS);
-          if(items[j].info) items[j].info.hy = "Додано 'a: після «це» " + (ke > j ? "(через «є» чи «не») " : "") + "стоїть " + (rt === "adj" ? "прикметник" : tgPoss ? "присвійне слово" : "іменник чи займенник") + " «" + items[tg].src + "»." + (mvT ? " Слова " + mvT + " перенесено після нього." : "");
+          if(items[j].info) items[j].info.hy = "Додано 'a: після «це» " + (ke > j ? "(через «є» чи «не») " : "") + "стоїть " + (rt === "adj" ? "прикметник" : tgPoss ? "присвійне чи займенникове слово" : "іменник чи займенник") + " «" + items[tg].src + "»." + (mvT ? " Слова " + mvT + " перенесено після нього." : "");
         }
         continue;
       }
@@ -2127,7 +2127,7 @@ var FIREBASE_CONFIG = {
         if(gap(kd, kd + 2) && (rd === "noun" || rd === "adj")){
           hyph[j] = 1; if(kd === j) skip[j + 1] = 1;
           var mvD = markMoved(j, kd, SKIP_N);
-          if(items[j].info) items[j].info.hy = "Додано «—» замість 'a (" + (possWord(items[j]) ? "присвійний займенник" : "займенник") + "): після слова " + (kd > j ? "" : "одразу ") + "стоїть " + (rd === "adj" ? "прикметник" : "іменник") + " «" + items[kd + 2].src + "»." + (mvD ? " Слова " + mvD + " перенесено після нього." : "");
+          if(items[j].info) items[j].info.hy = "Додано «:» замість 'a (" + (possWord(items[j]) ? "присвійний займенник" : "займенник") + "): після слова " + (kd > j ? "" : "одразу ") + "стоїть " + (rd === "adj" ? "прикметник" : "іменник") + " «" + items[kd + 2].src + "»." + (mvD ? " Слова " + mvD + " перенесено після нього." : "");
         }
         continue;
       }
@@ -2139,7 +2139,7 @@ var FIREBASE_CONFIG = {
         } else {
           if(pmN === "-"){ hyph[j] = 1; if(kn2 === j) skip[j + 1] = 1; } else apos[j] = 1;
           var mvN = markMoved(j, kn2, SKIP_N);
-          if(items[j].info) items[j].info.hy = (pmN === "-" ? "Додано «—» замість 'a (форма присвійного займенника): " : "Додано 'a: ") + "після слова " + (kn2 > j ? "" : "одразу ") + "стоїть прикметник «" + items[kn2 + 2].src + "»." + (mvN ? " Слова " + mvN + " перенесено після нього." : "");
+          if(items[j].info) items[j].info.hy = (pmN === "-" ? "Додано «:» замість 'a (форма присвійного займенника): " : "Додано 'a: ") + "після слова " + (kn2 > j ? "" : "одразу ") + "стоїть прикметник «" + items[kn2 + 2].src + "»." + (mvN ? " Слова " + mvN + " перенесено після нього." : "");
         }
       } else if((r === "pron" || r === "subj") && !items[j].unk){
         // pronoun + noun has the same structure: «він'a лікар», «він'a не лікар»; no agreement is checked
@@ -2151,7 +2151,7 @@ var FIREBASE_CONFIG = {
           } else {
             if(pmP === "-"){ hyph[j] = 1; if(kp === j) skip[j + 1] = 1; } else apos[j] = 1;
             var mvP = markMoved(j, kp, SKIP_N);
-            if(items[j].info) items[j].info.hy = (pmP === "-" ? "Додано «—» замість 'a (форма присвійного займенника): " : "Додано 'a: ") + "після займенника " + (kp > j ? "" : "одразу ") + "стоїть іменник «" + items[kp + 2].src + "»." + (mvP ? " Слова " + mvP + " перенесено після нього." : "");
+            if(items[j].info) items[j].info.hy = (pmP === "-" ? "Додано «:» замість 'a (форма присвійного займенника): " : "Додано 'a: ") + "після займенника " + (kp > j ? "" : "одразу ") + "стоїть іменник «" + items[kp + 2].src + "»." + (mvP ? " Слова " + mvP + " перенесено після нього." : "");
           }
         }
       }
@@ -2165,7 +2165,7 @@ var FIREBASE_CONFIG = {
       tj = j - 2;
       if(norm(items[tj].src) === "не" && gap(tj - 2, tj)) tj -= 2;
       ej = items[tj];
-      if(!ej || !ej.w || ej.unk || mv[tj] || colon[tj] || norm(ej.src) === "є") continue;
+      if(!ej || !ej.w || ej.unk || mv[tj] || colon[tj] || hyph[tj] || norm(ej.src) === "є") continue;
       apos[tj] = 1; mv[j] = 1; skip[j - 1] = 1;
       if(ej.info) ej.info.hy = (ej.info.hy ? ej.info.hy + " " : "") + "Слово «є» після нього записується як закінчення 'a.";
     }
@@ -2588,7 +2588,7 @@ var FIREBASE_CONFIG = {
     d.innerHTML = '<input type="text" class="fuk" placeholder="українською, напр. любиш" autocomplete="off">' +
       '<select class="fc" aria-label="Форма слова"></select>' +
       '<input type="text" class="fsi" placeholder="сітонською (необов\'язково)" autocomplete="off">' +
-      '<label class="fposs" title="Присвійний займенник (мого, твоєму, його…): перед іменником чи прикметником отримує довге тире «—» (без пробілів) замість «\'a»"><input type="checkbox" class="fp"> присвійний</label>' +
+      '<label class="fposs" title="Присвійний займенник (мого, твоєму, його…): перед іменником чи прикметником отримує двокрапку «:» (без пробілів) замість «\'a»"><input type="checkbox" class="fp"> присвійний</label>' +
       '<button type="button" class="ghost" aria-label="Прибрати форму">✕</button>';
     d.querySelector(".fuk").value = uk || "";
     d.querySelector(".fsi").value = si || "";
