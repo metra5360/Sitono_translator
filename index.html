@@ -90,6 +90,9 @@ li span{overflow-wrap:anywhere}
 .trow{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
 .tense details{margin-top:12px}
 .tense summary{cursor:pointer;color:var(--muted);font-size:.9rem}
+.wc{display:inline-flex;flex-direction:column;align-items:center;vertical-align:top;margin-bottom:2px}
+.wc .cap{font-size:.62em;font-weight:400;line-height:1.15;color:var(--muted);max-width:11em;text-align:center;overflow-wrap:anywhere;font-style:italic}
+.nmpick{font-size:.6em;padding:2px 6px;vertical-align:middle;border:1px solid var(--line,#2a4a55);border-radius:6px}
 .si.rel::after{content:"\25BE";font-size:.7em;margin-left:2px;opacity:.7}
 .ro #addTense,.ro #tenseRows button{display:none}
 .ro #tenseRows input,.ro #tenseRows select{pointer-events:none;opacity:.6}
@@ -178,6 +181,8 @@ li span{overflow-wrap:anywhere}
     <input type="text" id="siInput" placeholder="наприклад, Sitono" autocomplete="off">
     <label for="ukInput">Переклад українською</label>
     <input type="text" id="ukInput" placeholder="наприклад, привіт (кілька значень — через кому)" autocomplete="off">
+    <label for="meanInput">Значення слова (необов'язково)</label>
+    <input type="text" id="meanInput" placeholder="наприклад, привітання при зустрічі" autocomplete="off">
     <label for="kindSel">Тип слова</label>
     <select id="kindSel">
       <option value="">Звичайне слово</option>
@@ -286,6 +291,7 @@ li span{overflow-wrap:anywhere}
     <div class="note" id="ambNote" hidden style="margin-top:10px"></div>
     <div class="row">
       <span class="note">Жовтим позначено слова, яких ще немає в словнику.</span>
+      <label class="note" style="display:flex;gap:6px;align-items:center;cursor:pointer;margin:0"><input type="checkbox" id="capChk" checked style="width:auto;margin:0"> значення під словами</label>
       <button id="copyBtn">Копіювати</button>
     </div>
   </section>
@@ -389,7 +395,7 @@ var FIREBASE_CONFIG = {
  
   function kindOf(w){ return w.kind || (w.verb ? "verb" : ""); }
   function putWord(w){
-    var data = {si: w.si, uk: w.uk, forms: w.forms || [], kind: kindOf(w), verb: kindOf(w) === "verb", nom: w.nom || "", gender: w.gender || "", obl: w.obl || "", plu: w.plu || "", cmpuk: w.cmpuk || "", dadj: w.dadj || "", dadjc: w.dadjc || "", dadv: w.dadv || "", dadvc: w.dadvc || "", deg: w.deg || "", ddeg: w.ddeg || "", num: w.num || "", same: w.same || "", pres: w.pres || "", pf: w.pf || "", pfi: w.pfi || "", past: w.past || "", t: w.t || Date.now()};
+    var data = {si: w.si, uk: w.uk, forms: w.forms || [], kind: kindOf(w), verb: kindOf(w) === "verb", nom: w.nom || "", gender: w.gender || "", obl: w.obl || "", plu: w.plu || "", cmpuk: w.cmpuk || "", dadj: w.dadj || "", dadjc: w.dadjc || "", dadv: w.dadv || "", dadvc: w.dadvc || "", deg: w.deg || "", ddeg: w.ddeg || "", num: w.num || "", same: w.same || "", pres: w.pres || "", pf: w.pf || "", pfi: w.pfi || "", past: w.past || "", mean: w.mean || "", t: w.t || Date.now()};
     if(wordsCol){ wordsCol.doc(w.id).set(data).catch(onErr); return; }
     data.id = w.id;
     var i = words.map(function(x){ return x.id; }).indexOf(w.id);
@@ -1445,6 +1451,27 @@ var FIREBASE_CONFIG = {
       });
     });
   }
+  // age: «Скільки тобі років?» -> «Скільки тобі є років?» (then addQuestionWord moves «скільки» to the end: «Тобі є років скільки?»),
+  // «Мені 20 років» / «Мені 21 рік» -> «Мені є 20 років» (always the genitive plural «років»; «є» becomes the ending 'a of the dative word)
+  var AGE_NUM = "(?:один|одна|одне|два|дві|три|чотири|п['’ʼ]ять|шість|сім|вісім|дев['’ʼ]ять|десять|одинадцять|дванадцять|тринадцять|чотирнадцять|п['’ʼ]ятнадцять|шістнадцять|сімнадцять|вісімнадцять|дев['’ʼ]ятнадцять|двадцять|тридцять|сорок|п['’ʼ]ятдесят|шістдесят|сімдесят|вісімдесят|дев['’ʼ]яносто|сто|двісті|триста|чотириста|п['’ʼ]ятсот|шістсот|сімсот|вісімсот|дев['’ʼ]ятсот|тисяча)";
+  var AGE_DAT = "(?:мені|тобі|йому|їй|нам|вам|їм|собі)";
+  var AGE_START = "(^|[.!?…\\n]\\s*)";
+  var AGE_W = "[\\p{L}'’ʼ-]+";
+  function ageSentences(text){
+    return text
+      // «Скільки тобі (є) років?»
+      .replace(new RegExp(AGE_START + "(скільки)\\s+(" + AGE_W + ")(?:\\s+є)?\\s+років(\\s*\\?)", "giu"), function(m, a, sk, x, q){
+        return /^(є|років)$/i.test(x) ? m : a + sk + " " + x + " є років" + q;
+      })
+      // «Скільки років тобі (є)?»
+      .replace(new RegExp(AGE_START + "(скільки)\\s+років\\s+(" + AGE_W + ")(?:\\s+є)?(\\s*\\?)", "giu"), function(m, a, sk, x, q){
+        return /^є$/i.test(x) ? m : a + sk + " " + x + " є років" + q;
+      })
+      // «Мені 20 років»
+      .replace(new RegExp(AGE_START + "(" + AGE_DAT + ")(?:\\s+є)?\\s+(\\d+|" + AGE_NUM + "(?:\\s+" + AGE_NUM + "){0,3})\\s+(?:рік|роки|років)(?![\\p{L}])", "giu"), function(m, a, pr, n){
+        return a + pr + " є " + n + " років";
+      });
+  }
   function addQuestionWord(text){
     var main = qwordMain(), mk, canAdd;
     if(!main || text.indexOf("?") < 0) return text;
@@ -1978,7 +2005,7 @@ var FIREBASE_CONFIG = {
       if(c.w && g.ws.indexOf(c.w) < 0) g.ws.push(c.w);
       if(c === x) g.on = true;
     });
-    return arr.map(function(g){ return {text: g.text, id: g.id, label: g.labels.join(" · "), on: g.on, rel: !!g.rel, from: g.ws.map(fromText).join("; ")}; });
+    return arr.map(function(g){ return {text: g.text, id: g.id, label: g.labels.join(" · "), on: g.on, rel: !!g.rel, from: g.ws.map(fromText).join("; "), mean: uniq(g.ws.map(function(w){ return (w.mean || (w.parent && w.parent.mean) || "").trim(); })).join("; ")}; });
   }
   // the dictionary entry a form comes from
   function fromText(w){ return w.si + " — " + w.uk.join(", ") + (w.parent ? " (від слова " + w.parent.si + ")" : ""); }
@@ -1992,8 +2019,14 @@ var FIREBASE_CONFIG = {
     if(info.amb) ambN++;
     var on = info.alts.filter(function(a){ return a.on; })[0] || info.alts[0], from = on && on.from;
     var hasRel = info.alts.some(function(a){ return a.rel; });
-    return '<span class="si pick' + (cls ? " " + cls : "") + (hasRel ? " rel" : "") + '" role="button" tabindex="0" data-a="' + (popData.length - 1) +
-           '" title="' + esc(info.amb ? "Можливо кілька варіантів: клікніть, щоб обрати" : hasRel ? "Є споріднені часи цього дієслова: клікніть, щоб обрати" : from ? src + " ← слово словника: " + from : src) + '">' + esc(text) + '</span>';
+    // one variant: its meaning; several variants (shown through «/»): the meaning of each variant that has one
+    var mean = info.amb ? info.alts.filter(function(a){ return a.mean; }).map(function(a){ return a.text + ": " + a.mean; }).join(" / ") : (on && on.mean ? on.mean : "");
+    var tip = info.amb ? "Можливо кілька варіантів: клікніть, щоб обрати" : hasRel ? "Є споріднені часи цього дієслова: клікніть, щоб обрати" : from ? src + " ← слово словника: " + from : src;
+    if(mean) tip += " · значення: " + mean;
+    // the meaning of the word is written under it (the checkbox under the result switches this off)
+    var cap = mean && $("capChk") && $("capChk").checked ? mean : "";
+    return (cap ? '<span class="wc">' : '') + '<span class="si pick' + (cls ? " " + cls : "") + (hasRel ? " rel" : "") + '" role="button" tabindex="0" data-a="' + (popData.length - 1) +
+           '" title="' + esc(tip) + '">' + esc(text) + '</span>' + (cap ? '<span class="cap">' + esc(cap) + '</span></span>' : '');
   }
   function openPop(i){
     var d = popData[i], box = $("pop");
@@ -2008,10 +2041,10 @@ var FIREBASE_CONFIG = {
     if(d.alts.length > 1){
       h += '<p class="note" style="margin:6px 0">' + (d.amb ? "Оберіть потрібний варіант:" : "Можна обрати інший варіант:") + '</p>' + d.alts.map(function(a, j){
         return '<button class="alt' + (a.on ? ' on' : '') + '" data-i="' + i + '" data-j="' + j + '">' + esc(a.text) + ' <span class="note">' + esc(a.label) + '</span>' +
-               (a.from ? '<br><span class="note">від слова: ' + esc(a.from) + '</span>' : '') + '</button>';
+               (a.from ? '<br><span class="note">від слова: ' + esc(a.from) + '</span>' : '') + (a.mean ? '<br><span class="note">значення: ' + esc(a.mean) + '</span>' : '') + '</button>';
       }).join("") + '<p class="note">Вибір діє, поки сторінка відкрита.</p>';
     } else {
-      h += '<p class="note" style="margin:6px 0">' + (d.alts[0] ? "Єдиний варіант: " + esc(d.alts[0].label) + "." + (d.alts[0].from ? " Походить від слова словника: " + esc(d.alts[0].from) + "." : "") : "Знайдено за основою слова або як словосполучення.") + '</p>';
+      h += '<p class="note" style="margin:6px 0">' + (d.alts[0] ? "Єдиний варіант: " + esc(d.alts[0].label) + "." + (d.alts[0].from ? " Походить від слова словника: " + esc(d.alts[0].from) + "." : "") + (d.alts[0].mean ? " Значення: " + esc(d.alts[0].mean) + "." : "") : "Знайдено за основою слова або як словосполучення.") + '</p>';
     }
     box.innerHTML = h + '<button class="ghost" data-close="1">Закрити</button>';
     box.hidden = false;
@@ -2250,12 +2283,124 @@ var FIREBASE_CONFIG = {
     return r;
   }
 
+  // name sentences: every Ukrainian question or answer about a name gets two Sitono structures, the person picks one
+  //   «Як тебе звати?» -> «Тебе звати як?»  or  «Твоє ім'я яке?»;   «Мене звати Макс.» -> «Мене звати Макс.»  or  «Моє ім'я Макс.»
+  var NM_ACC = {"мене": "моє", "тебе": "твоє", "вас": "ваше", "його": "його", "її": "її", "нас": "наше", "їх": "їхнє"};
+  var NM_POSS = {"моє": "мене", "твоє": "тебе", "ваше": "вас", "його": "його", "її": "її", "наше": "нас", "їхнє": "їх"};
+  var NM_PATTERNS = (function(){
+    // the sentence may start anywhere (after «Привіт,» too); the text after the name stays a text of its own
+    var B = "(^|[^\\p{L}'’ʼ-])", ACC = "(мене|тебе|вас|його|її|нас|їх)", POSS = "(моє|твоє|ваше|його|її|наше|їхнє)", V = "(?:звати|звуть|кличуть)",
+        IM = "ім['’ʼ]я", NAME = "([\\p{L}'’ʼ-]+)";
+    var mk = function(src, who, ask){ return {re: new RegExp(src, "giu"), who: who, ask: ask}; };
+    return [
+      mk(B + "як\\s+" + ACC + "\\s+" + V + "(\\s*\\?)", "acc", true),
+      mk(B + ACC + "\\s+як\\s+" + V + "(\\s*\\?)", "acc", true),
+      mk(B + "(?:як|яке)\\s+" + POSS + "\\s+" + IM + "(\\s*\\?)", "poss", true),
+      mk(B + POSS + "\\s+" + IM + "\\s+(?:як|яке)(\\s*\\?)", "poss", true),
+      mk(B + ACC + "\\s+" + V + "\\s+" + NAME, "acc", false),
+      mk(B + POSS + "\\s+" + IM + "\\s*[—–-]?\\s*" + NAME, "poss", false)
+    ];
+  })();
+  function nameSegments(text){
+    var found = [];
+    var isCap = function(w){ var c = w.charAt(0); return c !== c.toLowerCase() && c === c.toUpperCase(); };
+    NM_PATTERNS.forEach(function(pt){
+      pt.re.lastIndex = 0;
+      var m;
+      while((m = pt.re.exec(text))){
+        var w = m[2].toLowerCase(), acc = pt.who === "acc" ? w : NM_POSS[w], poss = pt.who === "poss" ? w : NM_ACC[w];
+        var start = m.index + m[1].length, end = m.index + m[0].length, name = "", punct = "";
+        if(pt.ask){ punct = "?"; }
+        else {
+          name = m[3];
+          if(/^(як|яке|який|що|де|хто|коли|чому)$/i.test(name)){ pt.re.lastIndex = Math.max(pt.re.lastIndex, end); continue; }
+          // a surname: a second word that starts with a capital letter after a name that starts with a capital letter
+          var sn = isCap(name) ? /^(\s+)([\p{L}'’ʼ-]+)/u.exec(text.slice(end)) : null;
+          if(sn && isCap(sn[2])){ name += sn[1] + sn[2]; end += sn[0].length; }
+          var pu = /^\s*([.!…]+)/.exec(text.slice(end));
+          if(pu){ punct = pu[1]; end += pu[0].length; }
+        }
+        found.push({start: start, end: end, ask: pt.ask, acc: acc, poss: poss, name: name, punct: punct});
+        if(m[0].length === 0) pt.re.lastIndex++;
+      }
+    });
+    found.sort(function(x, y){ return x.start - y.start; });
+    var segs = [], pos = 0, n = 0;
+    found.forEach(function(f){
+      if(f.start < pos) return;                                   // overlaps an earlier sentence
+      if(f.start > pos) segs.push({t: text.slice(pos, f.start)});
+      // a capital letter only at the beginning of a sentence
+      var atStart = /(^|[.!?…\n])\s*$/.test(text.slice(0, f.start));
+      var cs = function(x){ return atStart ? x.charAt(0).toUpperCase() + x.slice(1) : x; };
+      var v1 = f.ask ? cs(f.acc) + " звати як?" : cs(f.acc) + " звати " + f.name + f.punct;
+      var v2 = f.ask ? cs(f.poss) + " ім'я яке?" : cs(f.poss) + " ім'я " + f.name + f.punct;
+      segs.push({name: true, v: [v1, v2], key: "n:" + n + "|" + norm(v1)});
+      n++; pos = f.end;
+    });
+    if(pos < text.length || !segs.length) segs.push({t: text.slice(pos)});
+    return segs;
+  }
   function translateFwd(){
-    var text = addQuestionWord($("source").value);
+    var src = $("source").value, html = "";
+    popData = [];
+    nameSegments(src).forEach(function(sg){
+      if(!sg.name){ html += renderFwd(sg.t); return; }
+      var ov = overrides[sg.key];
+      var btn = function(v, label, tip){ return ' <button type="button" class="ghost nmpick" data-nk="' + esc(sg.key) + '" data-nv="' + v + '" title="' + esc(tip) + '">' + label + '</button>'; };
+      if(ov === "1" || ov === "2"){
+        var k = ov === "1" ? 0 : 1;
+        html += renderFwd(sg.v[k]) + btn(ov === "1" ? "2" : "1", "⇄ інший варіант", "Показати другу структуру: " + sg.v[1 - k]);
+      } else {
+        html += renderFwd(sg.v[0]) + btn("1", "✓ обрати", "Обрати цю структуру: " + sg.v[0]) + ' <span class="note">/</span> ' + renderFwd(sg.v[1]) + btn("2", "✓ обрати", "Обрати цю структуру: " + sg.v[1]);
+      }
+    });
+    $("result").innerHTML = src.trim() ? html : "";
+  }
+  // after a numeral the noun stands in the nominative plural, after the number 1 in the nominative singular: «1 рік», «5 роки», «20 роки»
+  // (adjectives between the numeral and the noun are allowed)
+  var QUANT = setOf("кілька декілька багато чимало небагато мало скільки");
+  function nounForm(w, c){
+    var ff = (w.forms || []).filter(function(f){ return f.c === c; })[0];
+    return formSi(w, ff || {uk: "", c: c});
+  }
+  function numAgree(items){
+    var inGap = function(a, b){ return a >= 0 && b < items.length && items[b] && items[b].w && items[a] && items[a].w && items[a + 1] && items[a + 1].sep !== undefined && /^\s+$/.test(items[a + 1].sep); };
+    // puts the noun item t into the nominative plural (singular after the number 1)
+    var apply = function(it, t, c, quant){
+      var cn = (t.cl || []).filter(function(x){ return x.k === "noun" && x.w && !x.w.parent; })[0];
+      if(!cn) return false;
+      t.text = matchCase(nounForm(cn.w, c), t.src); t.cls = ""; t.ks = ["noun"]; t.cl = [{k: "noun", c: c, w: cn.w}];
+      t.info = {src: t.src, amb: false, why: [], alts: [{text: t.text, id: "f", label: "називний, " + (c === "ns" ? "однина" : "множина") + (quant ? " (поруч зі словом кількості)" : " (після числівника)"), on: true, rel: false, from: fromText(cn.w)}],
+                hy: (quant ? "Слово кількості «" : "Числівник «") + it.src + "» поруч: іменник стоїть у називному відмінку " + (c === "ns" ? "однини (число 1)" : "множини") + "."};
+      return true;
+    };
+    items.forEach(function(it, ix){
+      if(!it.w) return;
+      var quant = !!QUANT[norm(it.src)], c, k = ix, guard = 0;
+      if(quant) c = "np";                                          // кілька, багато, скільки…: always the plural
+      else {
+        if(it.unk || (it.ks || []).indexOf("num") < 0) return;
+        var nw = (it.cl || []).filter(function(x){ return x.k === "num" && x.w && x.w.num !== undefined && x.w.num !== ""; })[0];
+        if(!nw) return;
+        c = parseInt(nw.w.num, 10) === 1 ? "ns" : "np";
+      }
+      // «скільки» is a question word and is moved to the end («тобі є років скільки»): the noun can stand before it
+      if(norm(it.src) === "скільки" && inGap(ix - 2, ix) && !items[ix - 2].unk && (items[ix - 2].ks || []).indexOf("noun") > -1 && apply(it, items[ix - 2], c, true)) return;
+      while(guard++ < 4 && inGap(k, k + 2)){
+        var t = items[k + 2], kk = t.ks || [];
+        if(t.unk) break;
+        if(kk.length && kk.every(function(x){ return x === "adj"; })){ k += 2; continue; }
+        if(kk.indexOf("noun") < 0) break;
+        apply(it, t, c, quant);
+        break;
+      }
+    });
+  }
+  function renderFwd(text0){
+    var text = addQuestionWord(ageSentences(text0));
     ensureNumFwd(text);
     var parts = text.match(TOK) || [];
     var items = [], i = 0, Wf = [], posOf = {}, sentN = 0, brk = false;
-    popData = [];
     parts.forEach(function(q, qi){
       if(isW(q)){ posOf[qi] = Wf.length; var t = norm(q); Wf.push({t: t, s: t, a: cand[t] || [], sent: sentN, brk: brk}); brk = false; }
       else { if(/[.!?…;:]/.test(q)) sentN++; if(/\S/.test(q)) brk = true; }
@@ -2299,7 +2444,7 @@ var FIREBASE_CONFIG = {
         }
         if(found && n > 1){
           var clp = cand[norm(srcText)];                           // a phrase such as «буду робити»
-          if(clp) info = {src: srcText, alts: groupAlts(clp, function(c){ return c.si; }, clp[0], srcText)};
+          if(clp){ info = {src: srcText, alts: groupAlts(clp, function(c){ return c.si; }, clp[0], srcText)}; ks = kindsOf(clp); ucl = clp; }
         }
         if(found && n === 1 && fl.lv > 0){
           // only matched loosely by the stem: the context may tell the exact form better
@@ -2322,6 +2467,7 @@ var FIREBASE_CONFIG = {
         i++;
       }
     }
+    numAgree(items);
     // «він» / «вона» and their forms: the helper word of the case (tabs «Займенники» and «Відмінки») and the usual pronoun are both shown, the person picks one
     var HE = {"він": ["n"], "вона": ["n"], "його": ["g", "a"], "нього": ["g", "a"], "йому": ["d"], "ним": ["i"], "ньому": ["l"],
               "її": ["g", "a"], "неї": ["g", "a"], "їй": ["d"], "ній": ["d", "l"], "нею": ["i"]};
@@ -2357,7 +2503,7 @@ var FIREBASE_CONFIG = {
       if(!it.cl || !it.cl.length) it.cl = [{k: "pron", c: cs[0] + "s"}];
       it.info = {src: it.src, key: key, amb: !pickAlt, why: [], alts: alts, hy: "Замість «" + it.src + "» можна поставити допоміжне слово (розділ «Закінчення слів», вкладки «Займенники» і «Відмінки») або звичайний займенник."};
     });
-    $("result").innerHTML = text.trim() ? hyRender(items) : "";
+    return text.trim() ? hyRender(items) : "";
   }
  
   // Sitono adjectives do not decline: the case and number come from the noun next to the adjective (only when they are unambiguous)
@@ -2527,9 +2673,15 @@ var FIREBASE_CONFIG = {
     el.hidden = ambN === 0;
     if(ambN) el.textContent = "Слів із кількома можливими варіантами: " + ambN + ". Контекст не дає змоги обрати одну форму, тому показано всі (через «/»). Клікніть на таке слово, щоб вибрати.";
   }
+  // the text of the translation without the meanings written under the words
+  function resultText(){
+    var box = $("result").cloneNode(true);
+    Array.prototype.forEach.call(box.querySelectorAll(".cap, .nmpick"), function(c){ c.remove(); });
+    return box.textContent;
+  }
   function setDir(d){
     if(d === dir) return;
-    var carry = $("result").textContent;
+    var carry = resultText();
     dir = d;
     $("dirUk").setAttribute("aria-pressed", String(d === "uk"));
     $("dirSi").setAttribute("aria-pressed", String(d === "si"));
@@ -2608,7 +2760,7 @@ var FIREBASE_CONFIG = {
     }).filter(function(f){ return f.uk; });
   }
   function resetForm(){
-    $("siInput").value = ""; $("ukInput").value = ""; $("forms").innerHTML = ""; $("kindSel").value = ""; $("presInput").value = ""; $("pastInput").value = ""; $("aspectSel").value = ""; $("pfiInput").value = ""; $("irr").hidden = true; $("nomInput").value = ""; $("nomBox").hidden = true; $("genderSel").value = ""; $("gendBox").hidden = true; $("oblInput").value = ""; $("pluInput").value = ""; $("stemBox").hidden = true; $("cmpInput").value = ""; $("cmpBox").hidden = true; ["dadj","dadjc","dadv","dadvc"].forEach(function(f){ $(f + "Input").value = ""; }); $("degSel").value = ""; $("ddegSel").value = ""; setDerBox(""); $("numInput").value = ""; $("numBox").hidden = true; $("sameChk").checked = false;
+    $("siInput").value = ""; $("ukInput").value = ""; $("forms").innerHTML = ""; $("kindSel").value = ""; $("presInput").value = ""; $("pastInput").value = ""; $("aspectSel").value = ""; $("pfiInput").value = ""; $("irr").hidden = true; $("nomInput").value = ""; $("nomBox").hidden = true; $("genderSel").value = ""; $("gendBox").hidden = true; $("oblInput").value = ""; $("pluInput").value = ""; $("stemBox").hidden = true; $("cmpInput").value = ""; $("cmpBox").hidden = true; ["dadj","dadjc","dadv","dadvc"].forEach(function(f){ $(f + "Input").value = ""; }); $("degSel").value = ""; $("ddegSel").value = ""; setDerBox(""); $("numInput").value = ""; $("numBox").hidden = true; $("sameChk").checked = false; $("meanInput").value = "";
     editId = null; $("saveBtn").textContent = "Зберегти";
   }
   function openForm(open){
@@ -2632,7 +2784,7 @@ var FIREBASE_CONFIG = {
     $("oblInput").value = w.obl || ""; $("pluInput").value = w.plu || ""; $("cmpInput").value = w.cmpuk || "";
     $("cmpBox").hidden = kindOf(w) !== "adj" && kindOf(w) !== "adv";
     ["dadj","dadjc","dadv","dadvc"].forEach(function(f){ $(f + "Input").value = w[f] || ""; });
-    $("degSel").value = w.deg || ""; $("ddegSel").value = w.ddeg || "";
+    $("degSel").value = w.deg || ""; $("ddegSel").value = w.ddeg || ""; $("meanInput").value = w.mean || "";
     setDerBox(kindOf(w));
     $("stemBox").hidden = kindOf(w) !== "noun";
     $("nomBox").hidden = ["noun","adj","pron"].indexOf(kindOf(w)) < 0;
@@ -2656,7 +2808,7 @@ var FIREBASE_CONFIG = {
     if(kind === "verb" || kind === "pron" || kind === "adv" || kind === "num" || kind === "qw"){ dadj = dadjc = dadv = dadvc = ""; }
     if(kind === "adj"){ dadj = ""; dadjc = ""; }
     var deg = (kind === "adj" || kind === "adv") ? $("degSel").value : "", ddeg = (kind === "verb" || kind === "pron" || kind === "adv" || kind === "num" || kind === "qw") ? "" : $("ddegSel").value;
-    var num = "";
+    var num = "", mean = $("meanInput").value.trim();
     if(kind === "num"){
       var nv = parseInt($("numInput").value, 10);
       if(!(nv >= 0 && nv <= 10)){ setMsg("Для числівника вкажіть, яке це число: від 0 до 10."); return; }
@@ -2667,12 +2819,12 @@ var FIREBASE_CONFIG = {
     var wasEdit = !!editId;
     var cur = wasEdit ? words.filter(function(w){ return w.id === editId; })[0] : null;
     if(cur){
-      putWord({id: cur.id, t: cur.t, si: si, uk: uk, forms: forms, kind: kind, nom: nom, gender: gender, obl: obl, plu: plu, cmpuk: cmpuk, dadj: dadj, dadjc: dadjc, dadv: dadv, dadvc: dadvc, deg: deg, ddeg: ddeg, num: num, same: same, pres: pres, pf: pf, pfi: pfi, past: past});
+      putWord({id: cur.id, t: cur.t, si: si, uk: uk, forms: forms, kind: kind, nom: nom, gender: gender, obl: obl, plu: plu, cmpuk: cmpuk, dadj: dadj, dadjc: dadjc, dadv: dadv, dadvc: dadvc, deg: deg, ddeg: ddeg, num: num, same: same, pres: pres, pf: pf, pfi: pfi, past: past, mean: mean});
     } else {
       var existing = words.filter(function(w){ return norm(w.si) === norm(si); })[0];
       if(existing){
         var m = {id: existing.id, t: existing.t, si: existing.si, uk: existing.uk.slice(),
-                 forms: (existing.forms || []).slice(), kind: kindOf(existing) || kind, nom: nom || existing.nom || "", gender: gender || existing.gender || "", obl: obl || existing.obl || "", plu: plu || existing.plu || "", cmpuk: cmpuk || existing.cmpuk || "", dadj: dadj || existing.dadj || "", dadjc: dadjc || existing.dadjc || "", dadv: dadv || existing.dadv || "", dadvc: dadvc || existing.dadvc || "", deg: deg || existing.deg || "", ddeg: ddeg || existing.ddeg || "", num: num || existing.num || "", same: same || existing.same || "", pres: pres || existing.pres || "", pf: pf || existing.pf || "", pfi: pfi || existing.pfi || "", past: past || existing.past || ""};
+                 forms: (existing.forms || []).slice(), kind: kindOf(existing) || kind, nom: nom || existing.nom || "", gender: gender || existing.gender || "", obl: obl || existing.obl || "", plu: plu || existing.plu || "", cmpuk: cmpuk || existing.cmpuk || "", dadj: dadj || existing.dadj || "", dadjc: dadjc || existing.dadjc || "", dadv: dadv || existing.dadv || "", dadvc: dadvc || existing.dadvc || "", deg: deg || existing.deg || "", ddeg: ddeg || existing.ddeg || "", num: num || existing.num || "", same: same || existing.same || "", pres: pres || existing.pres || "", pf: pf || existing.pf || "", pfi: pfi || existing.pfi || "", past: past || existing.past || "", mean: mean || existing.mean || ""};
         uk.forEach(function(u){
           if(m.uk.map(norm).indexOf(norm(u)) < 0) m.uk.push(u);
         });
@@ -2681,7 +2833,7 @@ var FIREBASE_CONFIG = {
         });
         putWord(m);
       } else {
-        putWord({id: newId(), t: Date.now(), si: si, uk: uk, forms: forms, kind: kind, nom: nom, gender: gender, obl: obl, plu: plu, cmpuk: cmpuk, dadj: dadj, dadjc: dadjc, dadv: dadv, dadvc: dadvc, deg: deg, ddeg: ddeg, num: num, same: same, pres: pres, pf: pf, pfi: pfi, past: past});
+        putWord({id: newId(), t: Date.now(), si: si, uk: uk, forms: forms, kind: kind, nom: nom, gender: gender, obl: obl, plu: plu, cmpuk: cmpuk, dadj: dadj, dadjc: dadjc, dadv: dadv, dadvc: dadvc, deg: deg, ddeg: ddeg, num: num, same: same, pres: pres, pf: pf, pfi: pfi, past: past, mean: mean});
       }
     }
     resetForm();
@@ -2849,8 +3001,15 @@ var FIREBASE_CONFIG = {
     if(editId === i) openForm(false);
     delWord(i);
   });
+  $("capChk").onchange = function(){ translate(); };
+  $("result").addEventListener("click", function(e){
+    var b = e.target.closest ? e.target.closest(".nmpick") : null;
+    if(!b) return;
+    overrides[b.getAttribute("data-nk")] = b.getAttribute("data-nv");
+    translate();
+  });
   $("copyBtn").onclick = function(){
-    var t = $("result").textContent;
+    var t = resultText();
     if(!t) return;
     var b = $("copyBtn");
     function done(){ b.textContent = "Скопійовано"; setTimeout(function(){ b.textContent = "Копіювати"; }, 1400); }
@@ -2899,7 +3058,7 @@ var FIREBASE_CONFIG = {
   }
   $("migBtn").onclick = function(){
     missingLocal().forEach(function(w,i){
-      putWord({id: newId(), t: Date.now() + i, si: w.si, uk: w.uk || [], forms: w.forms || [], kind: kindOf(w), nom: w.nom || "", gender: w.gender || "", obl: w.obl || "", plu: w.plu || "", cmpuk: w.cmpuk || "", dadj: w.dadj || "", dadjc: w.dadjc || "", dadv: w.dadv || "", dadvc: w.dadvc || "", deg: w.deg || "", ddeg: w.ddeg || "", num: w.num || "", same: w.same || "", pres: w.pres || "", pf: w.pf || "", pfi: w.pfi || "", past: w.past || ""});
+      putWord({id: newId(), t: Date.now() + i, si: w.si, uk: w.uk || [], forms: w.forms || [], kind: kindOf(w), nom: w.nom || "", gender: w.gender || "", obl: w.obl || "", plu: w.plu || "", cmpuk: w.cmpuk || "", dadj: w.dadj || "", dadjc: w.dadjc || "", dadv: w.dadv || "", dadvc: w.dadvc || "", deg: w.deg || "", ddeg: w.ddeg || "", num: w.num || "", same: w.same || "", pres: w.pres || "", pf: w.pf || "", pfi: w.pfi || "", past: w.past || "", mean: w.mean || ""});
     });
     var le = localEndings();
     if(hasEnd(le) && !hasEnd(endings)){ endings = le; persistEndings(); fillEnd(); }
@@ -2923,7 +3082,7 @@ var FIREBASE_CONFIG = {
       wordsCol.orderBy("t").onSnapshot(function(snap){
         words = snap.docs.map(function(x){
           var o = x.data() || {};
-          return {id: x.id, si: o.si || "", uk: o.uk || [], forms: o.forms || [], kind: o.kind || (o.verb ? "verb" : ""), nom: o.nom || "", gender: o.gender || "", obl: o.obl || "", plu: o.plu || "", cmpuk: o.cmpuk || "", dadj: o.dadj || "", dadjc: o.dadjc || "", dadv: o.dadv || "", dadvc: o.dadvc || "", deg: o.deg || "", ddeg: o.ddeg || "", num: o.num || "", same: o.same || "", pres: o.pres || "", pf: o.pf || "", pfi: o.pfi || "", past: o.past || "", t: o.t || 0};
+          return {id: x.id, si: o.si || "", uk: o.uk || [], forms: o.forms || [], kind: o.kind || (o.verb ? "verb" : ""), nom: o.nom || "", gender: o.gender || "", obl: o.obl || "", plu: o.plu || "", cmpuk: o.cmpuk || "", dadj: o.dadj || "", dadjc: o.dadjc || "", dadv: o.dadv || "", dadvc: o.dadvc || "", deg: o.deg || "", ddeg: o.ddeg || "", num: o.num || "", same: o.same || "", pres: o.pres || "", pf: o.pf || "", pfi: o.pfi || "", past: o.past || "", mean: o.mean || "", t: o.t || 0};
         });
         if(!snap.metadata.fromCache) loaded = true;
         refresh(); offerMigration();
@@ -2941,7 +3100,7 @@ var FIREBASE_CONFIG = {
   function ioMsg(t){ $("ioMsg").textContent = t; }
   function exportData(){
     return JSON.stringify({app: "sitono", version: 1, endings: endings, words: words.map(function(w){
-      return {si: w.si, uk: w.uk, kind: kindOf(w), gender: w.gender || "", obl: w.obl || "", plu: w.plu || "", cmpuk: w.cmpuk || "", dadj: w.dadj || "", dadjc: w.dadjc || "", dadv: w.dadv || "", dadvc: w.dadvc || "", deg: w.deg || "", ddeg: w.ddeg || "", num: w.num || "", same: w.same || "", nom: w.nom || "", pres: w.pres || "", pf: w.pf || "", pfi: w.pfi || "", past: w.past || "", forms: w.forms || []};
+      return {si: w.si, uk: w.uk, kind: kindOf(w), gender: w.gender || "", obl: w.obl || "", plu: w.plu || "", cmpuk: w.cmpuk || "", dadj: w.dadj || "", dadjc: w.dadjc || "", dadv: w.dadv || "", dadvc: w.dadvc || "", deg: w.deg || "", ddeg: w.ddeg || "", num: w.num || "", same: w.same || "", nom: w.nom || "", pres: w.pres || "", pf: w.pf || "", pfi: w.pfi || "", past: w.past || "", mean: w.mean || "", forms: w.forms || []};
     })}, null, 2);
   }
   function exportFile(){
@@ -3000,11 +3159,11 @@ var FIREBASE_CONFIG = {
         m.forms = m.forms || [];
         forms.forEach(function(f){ if(m.forms.map(function(x){ return norm(x.uk); }).indexOf(norm(f.uk)) < 0) m.forms.push(f); });
         m.kind = kindOf(m) || w.kind || ""; m.nom = m.nom || w.nom || ""; m.gender = m.gender || w.gender || ""; m.obl = m.obl || w.obl || ""; m.plu = m.plu || w.plu || ""; m.cmpuk = m.cmpuk || w.cmpuk || ""; m.dadj = m.dadj || w.dadj || ""; m.dadjc = m.dadjc || w.dadjc || ""; m.dadv = m.dadv || w.dadv || ""; m.dadvc = m.dadvc || w.dadvc || ""; m.deg = m.deg || w.deg || ""; m.ddeg = m.ddeg || w.ddeg || ""; m.num = m.num || w.num || ""; m.same = m.same || w.same || "";
-        m.pres = m.pres || w.pres || ""; m.pf = m.pf || w.pf || ""; m.pfi = m.pfi || w.pfi || ""; m.past = m.past || w.past || "";
+        m.pres = m.pres || w.pres || ""; m.pf = m.pf || w.pf || ""; m.pfi = m.pfi || w.pfi || ""; m.past = m.past || w.past || ""; m.mean = m.mean || w.mean || "";
         if(!touched[key]) updated++;
       } else {
         m = byKey[key] = {id: newId(), t: Date.now() + added, si: si, uk: uk, forms: forms, kind: w.kind || "", nom: w.nom || "",
-                          gender: w.gender || "", obl: w.obl || "", plu: w.plu || "", cmpuk: w.cmpuk || "", dadj: w.dadj || "", dadjc: w.dadjc || "", dadv: w.dadv || "", dadvc: w.dadvc || "", deg: w.deg || "", ddeg: w.ddeg || "", num: w.num || "", same: w.same || "", pres: w.pres || "", pf: w.pf || "", pfi: w.pfi || "", past: w.past || ""};
+                          gender: w.gender || "", obl: w.obl || "", plu: w.plu || "", cmpuk: w.cmpuk || "", dadj: w.dadj || "", dadjc: w.dadjc || "", dadv: w.dadv || "", dadvc: w.dadvc || "", deg: w.deg || "", ddeg: w.ddeg || "", num: w.num || "", same: w.same || "", pres: w.pres || "", pf: w.pf || "", pfi: w.pfi || "", past: w.past || "", mean: w.mean || ""};
         added++;
       }
       touched[key] = 1;
