@@ -667,6 +667,7 @@ var FIREBASE_CONFIG = {
   // -и- class present: stem + ending (лю/ю/у for я, ишс/иш for ти, ать/ять/лять for вони)
   function ityPres(st, key){
     var lab = /[бпвмф]$/.test(st), hush = HUSH.indexOf(lastCh(st)) > -1;
+    if(key === "ya" && /зд$/.test(st)) return st.slice(0, -2) + "ждж" + "у";   // їздити: їжджу
     if(key === "ya") return st + (hush ? "у" : lab ? "лю" : "ю");
     if(key === "vony") return st + (lab ? "лять" : hush ? "ать" : "ять");
     return st + {ty:"иш", vin:"ить", my:"имо", vy:"ите"}[key];
@@ -679,6 +680,7 @@ var FIREBASE_CONFIG = {
     var cp = a.main && w.pres ? norm(w.pres) : null, cs = a.main && w.past ? norm(w.past) : null;
     if(key === "inf") return lem;
     if(/^p[mfnp]$/.test(key)){
+      if(!cs && /їсти$/.test(lem)){ var ib = lem.slice(0, -3); return ib + (key === "pm" ? "в" : key === "pf" ? "ла" : key === "pn" ? "ло" : "ли"); }   // їв, їла, їло, їли
       var past = cs || (ir && ir.past) || null;
       if(key === "pm") return past ? past + "ов" : s1 + "в";
       return (past || s1) + (key === "pf" ? "ла" : key === "pn" ? "ло" : "ли");
@@ -2224,17 +2226,46 @@ var FIREBASE_CONFIG = {
       }
       if(why) A.info.hy = "Двокрапки немає: " + why;
     }
+    // a compound verbal predicate (a verb + an infinitive: «хочу їсти», «можу працювати»): the two verbs are joined with «-» (without spaces);
+    // any words between them (швидко, не, гарний дім…) go after the second verb in the same order. The search stops at a punctuation mark, a conjunction or another verb
+    var cvv = {};
+    var verbOf = function(it, inf){
+      return !!it && it.sep === undefined && !!it.w && !it.unk && it.n === 1 && !!it.cl && it.cl.length > 0 &&
+             it.cl.every(function(x){ return x.k === "verb" && (inf ? (!x.c || x.c === "inf") : (!!x.c && x.c !== "inf")); });
+    };
+    for(j = 0; j < items.length; j++){
+      if(mv[j] || apos[j] || colon[j] || hyph[j]) continue;
+      var V1 = items[j];
+      if(!verbOf(V1, false) || norm(V1.src) === "є" || BYNUM[norm(V1.src)] !== undefined) continue;
+      var kv = j, nb = 0, foundV = false;
+      while(nb < 5 && gap(kv, kv + 2) && !mv[kv + 2]){
+        var cn = items[kv + 2];
+        if(verbOf(cn, true)){ foundV = true; break; }
+        if(STOPW[norm(cn.src)] || verbOf(cn, false) || BYNUM[norm(cn.src)] !== undefined) break;
+        kv += 2; nb++;
+      }
+      if(!foundV) continue;
+      var mvV = nb ? markMoved(j, kv, {}) : "";
+      cvv[j] = 1; skip[j + 1] = 1;
+      if(V1.info) V1.info.hy = (V1.info.hy ? V1.info.hy + " " : "") + "Складний дієслівний присудок: «-» з'єднує дієслово з наступним інфінітивом «" + items[kv + 2].src + "»." + (mvV ? " Слова " + mvV + " перенесено після нього." : "");
+    }
     var out = "";
     var rw = function(it, i){
       if(it.unk) return '<span class="unk" title="Немає в словнику">' + esc(it.src) + '</span>';
       var t = apos[i] ? it.text.split(" / ").map(function(x){ return x + "'a"; }).join(" / ") : hyph[i] ? it.text.split(" / ").map(function(x){ return x + DASH; }).join(" / ") : it.text;
       return spanOf(it.info, it.src, t, it.cls);
     };
+    var wordOut = function(k){ return rw(items[k], k) + (colon[k] ? ":" : "") + (cvv[k] ? "-" : ""); };
+    // the words moved after word i, in the same order (a moved word can have its own moved words); the marks «:» and «-» keep the next word glued
+    var tail = function(i){
+      var o = "", glue = false;
+      (after[i] || []).forEach(function(k){ o += (glue ? "" : " ") + wordOut(k) + tail(k); glue = !!(colon[k] || cvv[k]); });
+      return o;
+    };
     items.forEach(function(it, i){
       if(it.sep !== undefined){ if(!skip[i]) out += esc(it.sep); return; }
       if(mv[i]) return;
-      out += rw(it, i) + (colon[i] ? ":" : "");
-      if(after[i]) after[i].forEach(function(k){ out += " " + rw(items[k], k); });
+      out += wordOut(i) + tail(i);
     });
     return out;
   }
@@ -2267,15 +2298,56 @@ var FIREBASE_CONFIG = {
       for(l = list.length - 1; l >= 0; l--) items.splice(list[l] - 1, 2);
       Array.prototype.splice.apply(items, [cur, 0].concat(ins));
     }
+    // «xocu-isti shvydko»: the words after a verb pair stood between the two verbs: «хочу швидко їсти»
+    for(a = 0; a < items.length; a++){
+      if(!isWord(a) || !items[a].hv || !ws(a + 1) || !isWord(a + 2)) continue;
+      list = []; m = a + 4;
+      while(ws(m - 1) && movable(m)){ list.push(m); m += 2; }
+      if(!list.length) continue;
+      ins = [];
+      list.forEach(function(x){ ins.push(items[x], {kind: "sep", s: " "}); });
+      for(l = list.length - 1; l >= 0; l--) items.splice(list[l] - 1, 2);
+      Array.prototype.splice.apply(items, [a + 2, 0].concat(ins));
+    }
+  }
+  // Sitono -> Ukrainian: the question word stands at the end of a Sitonian question, in Ukrainian it goes to the beginning:  «Tebe zvati kak?» -> «Як тебе звати?»
+  function qwToFront(items){
+    var main = norm(qwordMain());
+    var isQ = function(it){ return it && it.kind === "w" && !!it.c && it.c.some(function(x){ var q = norm(x.uk); return !!qwSet[q] || q === main; }); };
+    var start = 0, i;
+    for(i = 0; i < items.length; i++){
+      var sp = items[i];
+      if(sp.kind !== "sep" || !/[.!?…]/.test(sp.s)) continue;
+      if(/\?/.test(sp.s)){
+        var li = i - 1, fi = start;
+        while(li >= start && items[li].kind === "sep") li--;
+        while(fi <= li && items[fi].kind === "sep") fi++;
+        if(li > fi && li === i - 1 && isQ(items[li]) && !isQ(items[fi]) && items[li - 1] && items[li - 1].kind === "sep" && /^\s+$/.test(items[li - 1].s)){
+          var q = items.splice(li - 1, 2)[1], first = items[fi];
+          items.splice(fi, 0, q, {kind: "sep", s: " "});
+          // the capital letter of the sentence goes with the new first word
+          var f = items[fi + 2];
+          if(f && f.kind === "w" && f.s.charAt(0) !== f.s.charAt(0).toLowerCase()){
+            f.s = f.s.charAt(0).toLowerCase() + f.s.slice(1);
+            q.s = q.s.charAt(0).toUpperCase() + q.s.slice(1);
+          }
+        }
+      }
+      start = i + 1;
+    }
   }
   // Sitono -> Ukrainian: «tosi:wamu» is read as two words, the ending 'a (or the hyphen after a possessive pronoun form) is dropped (order stays the same)
   function splitHy(parts){
     var r = [];
     r.mk = {};                                 // positions of the words that had the ending 'a
+    r.hv = {};                                 // positions of the first verbs of a «verb-verb» pair
     parts.forEach(function(q, qi){
       if(q === ":" && isW(parts[qi - 1] || "") && isW(parts[qi + 1] || "")){ r.push(" "); return; }
       // a long dash between two words written together («tosi—wamu»): the first word had the possessive ending, read as two words
       if((q === "—" || q === "–") && isW(parts[qi - 1] || "") && isW(parts[qi + 1] || "")){ if(r.length && isW(r[r.length - 1]) && !ridx[norm(parts[qi - 1])]) r.mk[r.length - 1] = true; r.push(" "); return; }
+      var hv = isW(q) && !ridx[norm(q)] && /^([^-]+)-([^-]+)$/.exec(q);
+      var isV = function(x){ return !!ridx[norm(x)] && ridx[norm(x)].some(function(e){ return e.k === "verb"; }); };
+      if(hv && isV(hv[1]) && isV(hv[2])){ r.hv[r.length] = true; r.push(hv[1], " ", hv[2]); return; }   // compound verbal predicate: two verbs joined with «-»
       var m = isW(q) && !ridx[norm(q)] && (/^(.+?)['’ʼ]a$/i.exec(q) || /^([^-]+?)-$/.exec(q));
       if(m) r.mk[r.length] = true;
       r.push(m ? m[1] : q);
@@ -2535,14 +2607,15 @@ var FIREBASE_CONFIG = {
         if(cnt !== n) continue;
         var sg = seg.join(" "), cl = ridx[norm(sg)];
         if(cl){
-          var hasMk = false, xm;
-          for(xm = i; xm < j; xm++) if(parts.mk && parts.mk[xm]) hasMk = true;
-          items.push({kind: "w", s: sg, c: cl, mk: hasMk}); i = j; done = true;
+          var hasMk = false, hasHv = false, xm;
+          for(xm = i; xm < j; xm++){ if(parts.mk && parts.mk[xm]) hasMk = true; if(parts.hv && parts.hv[xm]) hasHv = true; }
+          items.push({kind: "w", s: sg, c: cl, mk: hasMk, hv: hasHv}); i = j; done = true;
         }
       }
       if(!done){ items.push({kind: "w", s: p, c: null}); i++; }
     }
     reorderRev(items);
+    qwToFront(items);
     var W = [], sentN = 0, brk = false;
     items.forEach(function(it){
       if(it.kind === "sep"){ if(/[.!?…;:]/.test(it.s)) sentN++; if(/\S/.test(it.s)) brk = true; return; }
