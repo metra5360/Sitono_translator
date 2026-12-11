@@ -114,6 +114,7 @@ li span{overflow-wrap:anywhere}
       <button type="button" id="endTabMain" aria-pressed="true">Закінчення</button>
       <button type="button" id="endTabPron" aria-pressed="false">Займенники</button>
       <button type="button" id="endTabCase" aria-pressed="false">Відмінки</button>
+      <button type="button" id="endTabImp" aria-pressed="false">Наказовий спосіб</button>
     </div>
     <div id="endMain">
     <p class="note">Одні закінчення для всіх дієслів, які ви позначите як дієслова. Сітонське дієслово записуйте в інфінітиві: якщо інфінітив — <b>amis</b> і закінчення інфінітива <b>is</b>, то основа <b>am</b>, а «я» з закінченням <b>ie</b> дасть <b>amie</b>. Порожнє закінчення — ця форма не створюється.</p>
@@ -162,6 +163,13 @@ li span{overflow-wrap:anywhere}
       <h3>Займенники</h3>
       <p class="note">Допоміжне слово, яке при перекладі на сітонську ставиться замість «він» і «вона». Наприклад: «Купи цю машину. Вона класна»: слово «машину» вже згадано, тому замість «вона» можна поставити це слово. У перекладі біля «він» і «вона» показано обидва варіанти через «/»: допоміжне слово та звичайний займенник. Клікніть на слово, щоб обрати один із них. Порожнє поле означає, що «він» і «вона» перекладаються як звичайно.</p>
       <div class="erow"><label for="end_pronhe" style="margin:0">Слово замість «він» / «вона» (сітонською)</label><input type="text" id="end_pronhe" data-k="pronhe" autocomplete="off"></div>
+    </div>
+    <div id="endImpBox" hidden>
+      <h3>Наказовий спосіб</h3>
+      <p class="note">Закінчення сітонського дієслова в наказовому способі: «Роби», «Живи», «Робімо», «Робіть». Закінчення додається до основи слова так само, як і в теперішньому часі (основа береться без закінчення інфінітива). Знак «-» означає нульове закінчення. Якщо поле «ти» або «ви» порожнє, наказова форма збігається з теперішньою формою «ти» або «ви». Форма «ми» без закінчення не утворюється.</p>
+      <div class="erow"><label for="end_ity" style="margin:0">ти (роби, живи)</label><input type="text" id="end_ity" data-k="ity" placeholder="ie" autocomplete="off"></div>
+      <div class="erow"><label for="end_imy" style="margin:0">ми (робімо, живімо)</label><input type="text" id="end_imy" data-k="imy" placeholder="ie" autocomplete="off"></div>
+      <div class="erow"><label for="end_ivy" style="margin:0">ви (робіть, живіть)</label><input type="text" id="end_ivy" data-k="ivy" placeholder="ie" autocomplete="off"></div>
     </div>
     <div id="endCaseBox" hidden>
       <h3>Відмінки займенників</h3>
@@ -698,11 +706,11 @@ var FIREBASE_CONFIG = {
     if(/ити$/.test(lem)) return ityPres(lem.slice(0, -3), key);
     return null;
   }
-  // imperative = the second person: люби (ти), любіть (ви)
+  // imperative: люби (ти), любімо (ми), любіть (ви)
   function impUk(w, a, key){
     var lem = a.lem, m = /^(.+?)ти$/.exec(lem);
     if(!m) return [];
-    var ix = key === "ity" ? 0 : 2, vi = verbInfo(lem), s1 = m[1];
+    var ix = key === "ity" ? 0 : key === "imy" ? 1 : 2, vi = verbInfo(lem), s1 = m[1];
     if(vi.imp) return [vi.imp[ix]];
     if(/ити$/.test(lem)) return [lem.slice(0, -3) + ["и", "імо", "іть"][ix]];
     var cp = a.main && w.pres ? norm(w.pres) : null, ir = irrOf(norm(lem)), ps = cp || (ir && ir.pres) || null;
@@ -729,6 +737,9 @@ var FIREBASE_CONFIG = {
   }
   // sitonian pieces
   function sForm(w, key){ var e = ev(endings[key]); return e === null ? null : siStem(w.si, endings.inf) + e; }
+  // imperative: its own ending (tab «Наказовий спосіб»); without it «ти» and «ви» use the present form, «ми» has no form
+  var IMP_KEYS = [["ity", "ty"], ["imy", null], ["ivy", "vy"]];
+  function impSi(w, p){ var f = sForm(w, p[0]); return f !== null ? f : (p[1] ? sForm(w, p[1]) : null); }
   function wrapWord(wk, pk, form){
     var wd = (endings[wk] || "").trim();
     if(!wd) return null;
@@ -875,8 +886,8 @@ var FIREBASE_CONFIG = {
         var cw = wrapWord("condword", "condpos", past);
         if(cw) condUk(w, a, k).forEach(function(x){ addKey(x, cw, true, "c" + k[1], asp); });
       });
-      [["ity", "ty"], ["ivy", "vy"]].forEach(function(p){
-        var f = sForm(w, p[1]);
+      IMP_KEYS.forEach(function(p){
+        var f = impSi(w, p);
         if(f !== null) impUk(w, a, p[0]).forEach(function(x){ addKey(x, f, true, p[0], asp); });
       });
       // loose recognition: stems + the usual endings (forms the rules above do not produce)
@@ -928,8 +939,8 @@ var FIREBASE_CONFIG = {
         var cw = wrapWord("condword", "condpos", past), cu = condUk(w, a, k)[0];
         if(cw && cu) rreg(cw, cu, "c" + k[1], "verb", w, true, asp);
       });
-      [["ity", "ty"], ["ivy", "vy"]].forEach(function(p){
-        var f = sForm(w, p[1]), u = impUk(w, a, p[0])[0];
+      IMP_KEYS.forEach(function(p){
+        var f = impSi(w, p), u = impUk(w, a, p[0])[0];
         if(f !== null && u) rreg(f, u, p[0], "verb", w, true, asp);
       });
     });
@@ -1472,6 +1483,29 @@ var FIREBASE_CONFIG = {
       // «Мені 20 років»
       .replace(new RegExp(AGE_START + "(" + AGE_DAT + ")(?:\\s+є)?\\s+(\\d+|" + AGE_NUM + "(?:\\s+" + AGE_NUM + "){0,3})\\s+(?:рік|роки|років)(?![\\p{L}])", "giu"), function(m, a, pr, n){
         return a + pr + " є " + n + " років";
+      });
+  }
+  // possession: «У тебе скільки уроків?» -> «У тебе є скільки уроків?» (then «скільки» goes to the end: «У тебе є уроків скільки?»);
+  // «Скільки у тебе уроків?» -> the same;  «У мене 5 уроків» / «У суботу багато уроків» -> «У мене є 5 уроків». «є» becomes the ending 'a of the word before it
+  var POSS_PRON = "(?:мене|тебе|нього|неї|нас|вас|них|себе)";
+  var POSS_QTY = "(?:\\d+|" + AGE_NUM + "(?:\\s+" + AGE_NUM + "){0,3}|кілька|декілька|багато|чимало|небагато|мало)";
+  function possSentences(text){
+    var B = "(^|[^\\p{L}'’ʼ-])";
+    return text
+      .replace(new RegExp(B + "(у|в)\\s+(" + POSS_PRON + "|" + AGE_W + ")(?:\\s+є)?\\s+скільки\\s+(" + AGE_W + ")(\\s*\\?)", "giu"), function(m, a, u, x, n, q){
+        return /^(є|скільки)$/i.test(x) ? m : a + u + " " + x + " є скільки " + n + q;
+      })
+      .replace(new RegExp(B + "(скільки)\\s+(у|в)\\s+(" + POSS_PRON + "|" + AGE_W + ")(?:\\s+є)?\\s+(" + AGE_W + ")(\\s*\\?)", "giu"), function(m, a, sk, u, x, n, q){
+        if(/^(є|скільки)$/i.test(x)) return m;
+        var up = sk.charAt(0) !== sk.charAt(0).toLowerCase();
+        return a + (up ? u.charAt(0).toUpperCase() + u.slice(1) : u.toLowerCase()) + " " + x + " є скільки " + n + q;
+      })
+      .replace(new RegExp(B + "(у|в)\\s+(" + AGE_W + "(?:\\s+" + AGE_W + ")?)(?:\\s+є)?\\s+(" + POSS_QTY + ")(?=\\s+[\\p{L}])", "giu"), function(m, a, u, x, qty){
+        var xs = x.split(/\s+/);
+        if(xs.indexOf("є") >= 0 || xs.indexOf("Є") >= 0 || /^скільки$/i.test(xs[0]) || /^скільки$/i.test(xs[xs.length - 1])) return m;
+        // the second word is already the beginning of the quantity («У школі двадцять п'ять учителів»)
+        if(xs.length === 2 && new RegExp("^" + POSS_QTY + "$", "iu").test(xs[1])) return a + u + " " + xs[0] + " є " + xs[1] + " " + qty;
+        return a + u + " " + x + " є " + qty;
       });
   }
   function addQuestionWord(text){
@@ -2134,13 +2168,13 @@ var FIREBASE_CONFIG = {
     var canMove = function(it){ return !!it && it.sep === undefined && !!it.w && !it.unk && it.n === 1 && hyRole(it) === "" && !STOPW[norm(it.src)]; };
     var skipW = function(k, stay){ while(gap(k, k + 2) && (stay[norm(items[k + 2].src)] || canMove(items[k + 2]))) k += 2; return k; };
     var SKIP_N = {"не": 1}, SKIP_THIS = {"не": 1, "є": 1}, mv = {}, after = {};
-    var markMoved = function(j0, ke, stay){
+    var markMoved = function(j0, ke, stay, tgt){
       var k, list = [];
       for(k = j0 + 2; k <= ke; k += 2){
         if(stay[norm(items[k].src)]) continue;
         list.push(k); mv[k] = 1; skip[k + 1] = 1;
       }
-      if(list.length) after[ke + 2] = list;
+      if(list.length) after[tgt === undefined ? ke + 2 : tgt] = list;
       return list.map(function(x){ return "«" + items[x].src + "»"; }).join(", ");
     };
     for(j = 0; j < items.length; j++){
@@ -2167,13 +2201,20 @@ var FIREBASE_CONFIG = {
         continue;
       }
       var kn2 = (r === "noun" || r === "pron" || r === "subj") && !items[j].unk ? skipW(j, SKIP_N) : j;
-      if((r === "noun" || r === "pron" || r === "subj") && !items[j].unk && gap(kn2, kn2 + 2) && rel(kn2 + 2) === "adj" && !colon[kn2 + 2] && hyAgree(items[kn2 + 2], items[j])){
+      // an adjective with a noun after it («ти потужна людина», «вона красива дівчина»): the subject still takes 'a, the colon between the adjective and its noun stays.
+      // Words between the subject and the adjective are moved after the noun. Not when a verb follows the noun («я червоний олівець купив»: an object)
+      var predPhrase = function(){
+        var nn = kn2 + 4;
+        if(!colon[kn2 + 2]) return true;
+        return !(gap(nn, nn + 2) && rel(nn + 2) === "verb");
+      };
+      if((r === "noun" || r === "pron" || r === "subj") && !items[j].unk && gap(kn2, kn2 + 2) && rel(kn2 + 2) === "adj" && predPhrase() && hyAgree(items[kn2 + 2], items[j])){
         var pmN = pronMark(items[j], r);
         if(pmN === ""){
           if(items[j].info) items[j].info.hy = "Без 'a: «" + items[j].src + "» — це форма займенника (не називний відмінок), тому перед прикметником «" + items[kn2 + 2].src + "» 'a не додається.";
         } else {
           if(pmN === "-"){ hyph[j] = 1; if(kn2 === j) skip[j + 1] = 1; } else apos[j] = 1;
-          var mvN = markMoved(j, kn2, SKIP_N);
+          var mvN = markMoved(j, kn2, SKIP_N, colon[kn2 + 2] ? kn2 + 4 : undefined);   // with «adj:noun» the moved words go after the noun
           if(items[j].info) items[j].info.hy = (pmN === "-" ? "Додано «:» замість 'a (форма присвійного займенника): " : "Додано 'a: ") + "після слова " + (kn2 > j ? "" : "одразу ") + "стоїть прикметник «" + items[kn2 + 2].src + "»." + (mvN ? " Слова " + mvN + " перенесено після нього." : "");
         }
       } else if((r === "pron" || r === "subj") && !items[j].unk){
@@ -2469,7 +2510,7 @@ var FIREBASE_CONFIG = {
     });
   }
   function renderFwd(text0){
-    var text = addQuestionWord(ageSentences(text0));
+    var text = addQuestionWord(ageSentences(possSentences(text0)));
     ensureNumFwd(text);
     var parts = text.match(TOK) || [];
     var items = [], i = 0, Wf = [], posOf = {}, sentN = 0, brk = false;
@@ -2799,7 +2840,7 @@ var FIREBASE_CONFIG = {
  
   // options of the "form" list depend on the word type: verb forms or cases
   function fillSelect(sel, kind, val){
-    var list = kind === "verb" ? VERB_ROWS.map(function(r){ return {k: r.k, label: r.label}; })
+    var list = kind === "verb" ? VERB_ROWS.concat([{k: "ity", label: "наказовий, ти (люби)"}, {k: "imy", label: "наказовий, ми (любімо)"}, {k: "ivy", label: "наказовий, ви (любіть)"}]).map(function(r){ return {k: r.k, label: r.label}; })
              : (kind === "noun" || kind === "adj" || kind === "pron") ? CKEYS : [];
     sel.innerHTML = '<option value="">' + (kind === "verb" ? "форма…" : list.length ? "відмінок…" : "—") + '</option>' +
       list.map(function(o){ return '<option value="' + o.k + '">' + o.label + '</option>'; }).join("");
@@ -2962,7 +3003,7 @@ var FIREBASE_CONFIG = {
     clearTimeout(endT); endT = setTimeout(persistEndings, 400); refresh();
   });
   function endTab(name){
-    [["main", "endMain", "endTabMain"], ["pron", "endPronBox", "endTabPron"], ["case", "endCaseBox", "endTabCase"]].forEach(function(t){
+    [["main", "endMain", "endTabMain"], ["pron", "endPronBox", "endTabPron"], ["case", "endCaseBox", "endTabCase"], ["imp", "endImpBox", "endTabImp"]].forEach(function(t){
       $(t[1]).hidden = t[0] !== name;
       $(t[2]).setAttribute("aria-pressed", t[0] === name ? "true" : "false");
     });
@@ -2970,6 +3011,7 @@ var FIREBASE_CONFIG = {
   $("endTabMain").onclick = function(){ endTab("main"); };
   $("endTabPron").onclick = function(){ endTab("pron"); };
   $("endTabCase").onclick = function(){ endTab("case"); };
+  $("endTabImp").onclick = function(){ endTab("imp"); };
   /* ---------- editor of extra tenses ---------- */
   var tenseSig = null;
   function newTid(){ return "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
@@ -3095,7 +3137,7 @@ var FIREBASE_CONFIG = {
       var el = $("end_" + r.k);
       if(document.activeElement !== el) el.value = endings[r.k] || "";
     });
-    ["adjcmp", "adjsup", "advend", "adjnom", "futword", "condword", "numro", "numso", "numfan", "numthou", "nummil", "numbil", "qword", "pronhe", "pronhe_g", "pronhe_d", "pronhe_a", "pronhe_i", "pronhe_l"].forEach(function(k){
+    ["adjcmp", "adjsup", "advend", "adjnom", "futword", "condword", "numro", "numso", "numfan", "numthou", "nummil", "numbil", "qword", "ity", "imy", "ivy", "pronhe", "pronhe_g", "pronhe_d", "pronhe_a", "pronhe_i", "pronhe_l"].forEach(function(k){
       var el = $("end_" + k);
       if(el && document.activeElement !== el) el.value = endings[k] || "";
     });
