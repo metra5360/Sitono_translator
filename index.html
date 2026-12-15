@@ -321,6 +321,7 @@ li span{overflow-wrap:anywhere}
       <button id="qDirUk" aria-pressed="false">Українська → Sitono</button>
     </div>
     <label class="chk"><input type="checkbox" id="qForms"> Додати форми слів (відмінки, часи)</label>
+    <label class="chk"><input type="checkbox" id="qNums" checked> Числа (повна форма й абревіатура; відповідь можна писати цифрами)</label>
     <div id="qCard" hidden>
       <div class="qq" id="qWord"></div>
       <div class="note" id="qHint"></div>
@@ -706,11 +707,25 @@ var FIREBASE_CONFIG = {
     if(/ити$/.test(lem)) return ityPres(lem.slice(0, -3), key);
     return null;
   }
+  // imperative forms that do not follow the usual endings: живи, стій, їж, пий, дай, розумій (the prefix is kept: проживи, з'їж, випий)
+  var IMP_PREF = "(?:|ви|за|на|по|при|роз|з|с|у|до|під|пере|від|об|про|ніс)";
+  function impSpecial(lem){
+    var b, mm;
+    if(/жити$/.test(lem)){ b = lem.slice(0, -4) + "жив"; return [b + "и", b + "імо", b + "іть"]; }                    // живи, живімо, живіть
+    if(/стояти$/.test(lem)){ b = lem.slice(0, -6) + "стій"; return [b, b + "мо", b + "те"]; }                         // стій, стіймо, стійте
+    if(/їсти$/.test(lem)){ b = lem.slice(0, -4) + "їж"; return [b, b + "мо", b + "те"]; }                             // їж, їжмо, їжте, з'їж
+    if(new RegExp("^" + IMP_PREF + "(?:пити|бити|лити|шити|мити|вити|крити|рити)$").test(lem)){ b = lem.slice(0, -3); return [b + "ий", b + "иймо", b + "ийте"]; }   // пий, випий
+    if(new RegExp("^" + IMP_PREF + "(?:пере|роз|по|за|при|від|)?дати$").test(lem)){ b = lem.slice(0, -3); return [b + "ай", b + "аймо", b + "айте"]; }          // дай, передай
+    if(/уміти$/.test(lem)){ b = lem.slice(0, -2); return [b + "й", b + "ймо", b + "йте"]; }                           // розумій, умій
+    return null;
+  }
   // imperative: люби (ти), любімо (ми), любіть (ви)
   function impUk(w, a, key){
     var lem = a.lem, m = /^(.+?)ти$/.exec(lem);
     if(!m) return [];
     var ix = key === "ity" ? 0 : key === "imy" ? 1 : 2, vi = verbInfo(lem), s1 = m[1];
+    var sp = impSpecial(lem);
+    if(sp) return [sp[ix]];
     if(vi.imp) return [vi.imp[ix]];
     if(/ити$/.test(lem)) return [lem.slice(0, -3) + ["и", "імо", "іть"][ix]];
     var cp = a.main && w.pres ? norm(w.pres) : null, ir = irrOf(norm(lem)), ps = cp || (ir && ir.pres) || null;
@@ -950,8 +965,8 @@ var FIREBASE_CONFIG = {
   var TOK = /[\p{L}\p{N}'’ʼ-]+|[^\p{L}\p{N}'’ʼ-]+/gu;
   function isW(p){ return /[\p{L}\p{N}]/u.test(p); }
   function setOf(str){ var o = Object.create(null); str.split(" ").forEach(function(w){ o[w.replace(/'/g, "")] = 1; }); return o; }
-  var PL = setOf("ці ті усі всі мої твої наші ваші їхні деякі інші самі такі різні обидва обидві які два дві три чотири");
-  var SG = setOf("цей ця той мій моя моє твій твоя твоє наш наша наше ваш ваша ваше один одна одне кожен кожна кожне весь вся жоден жодна жодне");
+  var PL = setOf("ці ті усі всі мої твої свої наші ваші їхні деякі інші самі такі різні обидва обидві які два дві три чотири");
+  var SG = setOf("цей ця той мій моя моє твій твоя твоє свій своя своє наш наша наше ваш ваша ваше їхній їхня їхнє один одна одне кожен кожна кожне весь вся жоден жодна жодне");
   var QU = setOf("кілька декілька багато чимало небагато мало скільки п'ять шість сім вісім дев'ять десять");
   var PERSON = {"я":"ya","ти":"ty","він":"vin","вона":"vin","воно":"vin","ми":"my","ви":"vy","вони":"vony"};
   var CC = Object.create(null);
@@ -1773,8 +1788,8 @@ var FIREBASE_CONFIG = {
       if(ab) X.reg(k, ab, "abbr", "num", "", wo);                                      // second variant: abbreviation
     });
     if(n > 10){
-      if(si) X.rreg(si.replace(/:/g, " "), uk, "", "num", wo, true);                   // colons are read as spaces (see splitHy)
-      if(ab) X.rreg(ab, uk, "abbr", "num", wo, true);
+      if(si) X.rreg(si.replace(/:/g, " "), uk, "", "num", wo, true, "", si);           // colons are read as spaces (see splitHy); the written form is kept for the training
+      if(ab) X.rreg(ab, uk, "abbr", "num", wo, true, "", ab);
     }
   }
   function addNumbers(gen, rreg, reg, addKey, reserved){
@@ -1872,9 +1887,9 @@ var FIREBASE_CONFIG = {
       var key = norm(u), l = cand[key] || (cand[key] = []);
       if(!l.some(function(x){ return x.si === si && x.c === (c || "") && x.asp === (asp || "") && x.w === w; })) l.push({si: si, c: c || "", k: k || "", asp: asp || "", w: w, rel: isRelC(c) || c === "abbr"});
     }
-    function rreg(si, uk, c, k, w, fin, asp){
+    function rreg(si, uk, c, k, w, fin, asp, orig){
       var key = norm(si), l = ridx[key] || (ridx[key] = []);
-      if(!l.some(function(x){ return x.uk === uk && x.c === (c || "") && x.asp === (asp || ""); })) l.push({uk: uk, c: c || "", k: k || "", w: w, fin: !!fin, asp: asp || ""});
+      if(!l.some(function(x){ return x.uk === uk && x.c === (c || "") && x.asp === (asp || ""); })) l.push({uk: uk, c: c || "", k: k || "", w: w, fin: !!fin, asp: asp || "", si: orig || si});
       maxSi = Math.max(maxSi, key.split(" ").length);
     }
     var reserved = Object.create(null);
@@ -2116,16 +2131,20 @@ var FIREBASE_CONFIG = {
     return anyP || guessPoss(s0, it.cl);
   }
   // pronoun-like words that stand before a noun (цей, той, весь, кожен, всі, ці, деякі…): everything in the lists of such words except the numerals
+  // the other case forms of the demonstratives цей and той (the nominative ones are in the lists SG and PL):
+  //   цей: цього, цьому, цим, цім (m, n);  ця: цієї, цій, цю, цією;  ці: цих, цим, цими;   той: того, тому, тим, тім;  та: тієї, тій, ту, тією;  ті: тих, тими
+  var DETF = setOf("цього цьому цим цім цієї цій цю цією цих цими того тому тим тім тієї тій ту тією тих тими те");
   var NUMDET = setOf("один одна одне два дві три чотири обидва обидві");
   function pronDet(it){
     var t = norm(it.src);
-    return (!!PL[t] || !!SG[t]) && !NUMDET[t] && (it.ks || []).indexOf("num") < 0;
+    return (!!PL[t] || !!SG[t] || !!DETF[t]) && !NUMDET[t] && (it.ks || []).indexOf("num") < 0;
   }
   function hyRole(it){
     if(!it || !it.w || it.n !== 1) return "";
     var t = norm(it.src), only = function(k){ return it.ks.length > 0 && it.ks.every(function(x){ return x === k; }); };
     if(PERSON[t] || t === "це") return "subj";
-    if(PL[t] || SG[t] || QU[t]) return "det";
+    if(PL[t] || SG[t] || DETF[t] || QU[t]) return "det";
+    if((it.cl || []).some(function(x){ return !!x.w && (x.w.forms || []).some(function(f){ return f.poss === true && norm(f.uk) === t; }); })) return "det";   // the mark «присвійний» of «Додати форми»
     if(only("adj")) return "adj";
     if(only("verb") || BYNUM[t] !== undefined) return "verb";
     if(only("pron")) return "pron";
@@ -2149,6 +2168,25 @@ var FIREBASE_CONFIG = {
     };
     // "a" = ending 'a, "-" = hyphen, "" = nothing
     var pronMark = function(it, r){ return r !== "pron" || !isPronForm(it) ? "a" : (possOf(it) ? "-" : ""); };
+    // when the marker is not certain, both variants are shown through «/» and the person chooses one in the popup:
+    //  його / її / їх (a possessive word or a form of a pronoun?) and a pronoun without a case that is not marked «присвійний» ('a or the colon?)
+    var ambOcc = 0;
+    var decideMark = function(j, r){
+      var it = items[j], base = pronMark(it, r);
+      if(r !== "pron" || !it.w || it.unk) return base;
+      var s0 = norm(it.src), typedF = false, opts = null;
+      (it.cl || []).forEach(function(x){ if(x.w) (x.w.forms || []).forEach(function(f){ if(norm(f.uk) === s0 && typeof f.poss === "boolean") typedF = true; }); });
+      if(!typedF && (s0 === "його" || s0 === "її" || s0 === "їх")) opts = [["c", "-", "присвійний займенник (двокрапка)"], ["n", "", "форма займенника (без знака)"]];
+      else if(!typedF && !isPronForm(it) && (it.cl || []).some(function(x){ return x.c === ""; })) opts = [["a", "a", "'a: займенник"], ["c", "-", "двокрапка: присвійний займенник"]];
+      if(!opts) return base;
+      var key = "m:" + (ambOcc++) + "|" + s0, ov = overrides[key], pick = opts.filter(function(o){ return o[0] === ov; })[0];
+      if(pick) return pick[1];
+      var mk = function(o){ return o[1] === "-" ? ":" : o[1] === "a" ? "'a" : ""; };
+      var alts = opts.map(function(o){ return {text: it.text + mk(o), id: o[0], label: o[2], on: false, rel: false, from: ""}; });
+      it.text = alts.map(function(a){ return a.text; }).join(" / "); it.cls = "amb";
+      it.info = {src: it.src, key: key, amb: true, why: [], alts: alts, hy: "Невідомо, який знак потрібен після «" + it.src + "»: клікніть на слово й оберіть."};
+      return "?";
+    };
     // a word that is an adjective and also a form of a noun (права = правий + право): it counts as an adjective when it agrees with the next word
     var adjOnly = function(it){ return {cl: (it.cl || []).filter(function(x){ return x.k === "adj"; })}; };
     var mixedAdj = function(k){
@@ -2209,8 +2247,9 @@ var FIREBASE_CONFIG = {
         return !(gap(nn, nn + 2) && rel(nn + 2) === "verb");
       };
       if((r === "noun" || r === "pron" || r === "subj") && !items[j].unk && gap(kn2, kn2 + 2) && rel(kn2 + 2) === "adj" && predPhrase() && hyAgree(items[kn2 + 2], items[j])){
-        var pmN = pronMark(items[j], r);
-        if(pmN === ""){
+        var pmN = decideMark(j, r);
+        if(pmN === "?"){ /* both variants are shown, the person chooses */ }
+        else if(pmN === ""){
           if(items[j].info) items[j].info.hy = "Без 'a: «" + items[j].src + "» — це форма займенника (не називний відмінок), тому перед прикметником «" + items[kn2 + 2].src + "» 'a не додається.";
         } else {
           if(pmN === "-"){ hyph[j] = 1; if(kn2 === j) skip[j + 1] = 1; } else apos[j] = 1;
@@ -2221,8 +2260,9 @@ var FIREBASE_CONFIG = {
         // pronoun + noun has the same structure: «він'a лікар», «він'a не лікар»; no agreement is checked
         var kp = skipW(j, SKIP_N);
         if(gap(kp, kp + 2) && (rel(kp + 2) === "noun" || (rel(kp + 2) === "det" && possWord(items[kp + 2])))){
-          var pmP = pronMark(items[j], r);
-          if(pmP === ""){
+          var pmP = decideMark(j, r);
+          if(pmP === "?"){ /* both variants are shown, the person chooses */ }
+          else if(pmP === ""){
             if(items[j].info) items[j].info.hy = "Без 'a: «" + items[j].src + "» — це форма займенника (не називний відмінок), тому перед іменником «" + items[kp + 2].src + "» 'a не додається.";
           } else {
             if(pmP === "-"){ hyph[j] = 1; if(kp === j) skip[j + 1] = 1; } else apos[j] = 1;
@@ -2720,26 +2760,46 @@ var FIREBASE_CONFIG = {
   /* ---------- training ---------- */
   var quiz = {dir: "si", queue: [], cur: null, ok: 0, total: 0, state: "idle"};
   function shuffle(a){ for(var i = a.length - 1; i > 0; i--){ var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  // a random number for the training: small, hundreds, thousands, tens of thousands or hundreds of thousands
+  function quizRandNum(){
+    var r = Math.random();
+    if(r < 0.3) return 11 + Math.floor(Math.random() * 89);
+    if(r < 0.6) return 100 + Math.floor(Math.random() * 900);
+    if(r < 0.85) return 1000 + Math.floor(Math.random() * 9000);
+    return 10000 + Math.floor(Math.random() * 990000);
+  }
   function buildQuiz(){
     var pairs = [];
-    ALL.forEach(function(w){ w.uk.forEach(function(u){ pairs.push({si: w.si, uk: u, label: ""}); }); });
+    ALL.forEach(function(w){ w.uk.forEach(function(u){ pairs.push({si: w.si, uk: u, label: "", num: kindOf(w) === "num" && w.num !== undefined ? String(parseInt(w.num, 10)) : "", strict: false}); }); });
     if($("qForms").checked){
       Object.keys(ridx).forEach(function(key){
         var l = ridx[key];
         if(l.some(function(x){ return norm(x.w.si) === key && (x.c === "" || x.c === "ns"); })) return;   // a dictionary word itself
         l.forEach(function(x){
+          if(x.k === "num") return;                                                                       // numbers have their own switch
           var uk = (x.k === "adj" && !x.fin) ? inflAdj(disp(x.uk), x.c || "ns", "m") : x.uk;
-          pairs.push({si: key, uk: uk, label: labelOf(x)});
+          pairs.push({si: x.si || key, uk: uk, label: labelOf(x), num: "", strict: false});
         });
       });
     }
+    // numbers: the full form with the marks «:» and the abbreviation with its capitals are written exactly; the number itself written with digits counts too
+    if($("qNums").checked && NUMCTX){
+      var X = NUMCTX, i, n, si, ab, uk;
+      for(i = 0; i < 14; i++){
+        n = quizRandNum(); si = siNum(n, X.W, X.c); ab = abbrNum(n, X.W, X.MARK); uk = ukNum(n);
+        if(si) pairs.push({si: si, uk: uk, label: "основна форма", num: String(n), strict: true});
+        if(ab) pairs.push({si: ab, uk: uk, label: "абревіатура", num: String(n), strict: true});
+      }
+    }
     var m = Object.create(null), items = [];
     pairs.forEach(function(p){
-      var prompt = quiz.dir === "si" ? p.si : p.uk, ans = quiz.dir === "si" ? p.uk : p.si, k = norm(prompt);
+      var prompt = quiz.dir === "si" ? p.si : p.uk, ans = quiz.dir === "si" ? p.uk : p.si, k = (p.strict ? "n:" : "") + (p.strict ? prompt : norm(prompt));
       var it = m[k];
-      if(!it){ it = m[k] = {prompt: prompt, answers: [], labels: []}; items.push(it); }
-      if(it.answers.map(norm).indexOf(norm(ans)) < 0) it.answers.push(ans);
+      if(!it){ it = m[k] = {prompt: prompt, answers: [], labels: [], nums: [], strict: false}; items.push(it); }
+      if(it.answers.map(p.strict ? function(x){ return x; } : norm).indexOf(p.strict ? ans : norm(ans)) < 0) it.answers.push(ans);
       if(p.label && it.labels.indexOf(p.label) < 0) it.labels.push(p.label);
+      if(p.num && it.nums.indexOf(p.num) < 0) it.nums.push(p.num);
+      if(p.strict) it.strict = true;
     });
     return items;
   }
@@ -2761,16 +2821,20 @@ var FIREBASE_CONFIG = {
     var c = quiz.cur;
     if(!correct) quiz.queue.splice(Math.min(quiz.queue.length, 2 + Math.floor(Math.random() * 4)), 0, c);   // ask the missed word again soon
     $("qRes").className = "msg" + (correct ? " ok" : "");
-    $("qRes").textContent = (correct ? "Правильно! " : "Не зовсім. ") + "Відповідь: " + c.answers.join(" / ") + (c.labels.length ? " (" + c.labels.join("; ") + ")" : "");
+    var MISS = ["Не зовсім.", "Майже, але ні.", "Ще не те.", "Не цього разу.", "Ой, не те.", "Поки що ні."];
+    $("qRes").textContent = (correct ? "Правильно! " : MISS[Math.floor(Math.random() * MISS.length)] + " ") + "Відповідь: " + c.answers.join(" / ") + (c.labels.length ? " (" + c.labels.join("; ") + ")" : "") + (c.nums.length ? " = " + c.nums[0] : "");
     quiz.state = "done"; $("qAns").disabled = true; $("qSkip").hidden = true; $("qCheck").textContent = "Далі";
     quizScore();
   }
   function quizCheck(){
     if(quiz.state === "done"){ quizNext(); return; }
     if(quiz.state !== "ask" || !quiz.cur) return;
-    var a = norm($("qAns").value);
+    var cur = quiz.cur, raw = $("qAns").value.trim().replace(/\s+/g, " ").replace(/[’ʼ`]/g, "'"), a = norm(raw), digits = raw.replace(/[ \u00a0]/g, "");
     if(!a) return;
-    quizFinish(quiz.cur.answers.some(function(x){ return norm(x) === a; }));
+    // a number written with digits counts; the sitonian form of a number must be written exactly (capitals, «:», «'»)
+    if(cur.nums.length && /^\d+$/.test(digits)) return quizFinish(cur.nums.indexOf(String(parseInt(digits, 10))) >= 0);
+    if(cur.strict && quiz.dir === "uk") return quizFinish(cur.answers.some(function(x){ return x.replace(/[’ʼ`]/g, "'") === raw; }));
+    quizFinish(cur.answers.some(function(x){ return norm(x) === a; }));
   }
   function quizDir(d){
     quiz.dir = d; quiz.queue = [];
@@ -3397,6 +3461,7 @@ var FIREBASE_CONFIG = {
   $("qDirSi").onclick = function(){ quizDir("si"); };
   $("qDirUk").onclick = function(){ quizDir("uk"); };
   $("qForms").addEventListener("change", function(){ quiz.queue = []; if(quiz.state !== "idle") quizNext(); });
+  $("qNums").addEventListener("change", function(){ quiz.queue = []; if(quiz.state !== "idle") quizNext(); });
  
   /* ---------- pop-up events ---------- */
   function openFrom(e){
