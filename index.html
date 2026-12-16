@@ -115,6 +115,7 @@ li span{overflow-wrap:anywhere}
       <button type="button" id="endTabPron" aria-pressed="false">Займенники</button>
       <button type="button" id="endTabCase" aria-pressed="false">Відмінки</button>
       <button type="button" id="endTabImp" aria-pressed="false">Наказовий спосіб</button>
+      <button type="button" id="endTabPrep" aria-pressed="false">Прийменники</button>
     </div>
     <div id="endMain">
     <p class="note">Одні закінчення для всіх дієслів, які ви позначите як дієслова. Сітонське дієслово записуйте в інфінітиві: якщо інфінітив — <b>amis</b> і закінчення інфінітива <b>is</b>, то основа <b>am</b>, а «я» з закінченням <b>ie</b> дасть <b>amie</b>. Порожнє закінчення — ця форма не створюється.</p>
@@ -163,6 +164,11 @@ li span{overflow-wrap:anywhere}
       <h3>Займенники</h3>
       <p class="note">Допоміжне слово, яке при перекладі на сітонську ставиться замість «він» і «вона». Наприклад: «Купи цю машину. Вона класна»: слово «машину» вже згадано, тому замість «вона» можна поставити це слово. У перекладі біля «він» і «вона» показано обидва варіанти через «/»: допоміжне слово та звичайний займенник. Клікніть на слово, щоб обрати один із них. Порожнє поле означає, що «він» і «вона» перекладаються як звичайно.</p>
       <div class="erow"><label for="end_pronhe" style="margin:0">Слово замість «він» / «вона» (сітонською)</label><input type="text" id="end_pronhe" data-k="pronhe" autocomplete="off"></div>
+    </div>
+    <div id="endPrepBox" hidden>
+      <h3>Прийменники</h3>
+      <p class="note">Прийменник належності, зв'язку або походження («закони коаліції», «книга друга», «дім батька»): сітонське слово, яке ставиться перед словом чи словосполученням у родовому відмінку, що залежить від іменника. Наприклад, у «Закони Ситонської коаліції» воно стоїть перед «Ситонської». Після прийменника слова родового словосполучення ставляться у називний відмінок (однину чи множину, як і було), бо зв'язок уже виражає прийменник. Якщо слово не вписане, прийменник не додається. Перекладач показує всі можливі варіанти через «/», і ви обираєте потрібний клацанням на слово.</p>
+      <div class="erow"><label for="end_prepgen" style="margin:0">Прийменник «від / з» (сітонською)</label><input type="text" id="end_prepgen" data-k="prepgen" autocomplete="off"></div>
     </div>
     <div id="endImpBox" hidden>
       <h3>Наказовий спосіб</h3>
@@ -1065,6 +1071,9 @@ var FIREBASE_CONFIG = {
         if(kind === "noun" && !(me.a.length && me.a.every(function(x){ return x.k === "adj" || x.k === "pron"; }))) return;
         var an = q.a.filter(function(x){ return x.k === kind; });
         if(!an.length || an.length < q.a.length) return;
+        // a modifier in the genitive after a noun («закони Ситонської коаліції», «дім великого батька») does not agree with that noun: it gives no case or number to it
+        if(d > 0 && (kind === "adj" || kind === "pron") && me.a.length && me.a.every(function(x){ return x.k === "noun"; }) &&
+           an.every(function(x){ return caseOf(x) === "g"; }) && me.a.some(function(x){ return caseOf(x) !== "g"; })) return;
         var ns = {}, cs = {};
         an.forEach(function(x){ var nn = numOf(x), c = caseOf(x); if(nn) ns[nn] = 1; if(c) cs[c] = 1; });
         var nk = Object.keys(ns), ck = Object.keys(cs);
@@ -2170,6 +2179,73 @@ var FIREBASE_CONFIG = {
     var pronMark = function(it, r){ return r !== "pron" || !isPronForm(it) ? "a" : (possOf(it) ? "-" : ""); };
     // when the marker is not certain, both variants are shown through «/» and the person chooses one in the popup:
     //  його / її / їх (a possessive word or a form of a pronoun?) and a pronoun without a case that is not marked «присвійний» ('a or the colon?)
+    // a noun followed by a phrase in the genitive («закони Ситонської коаліції», «книга друга»): the preposition of the tab «Прийменники», 'a (as for an adjective) or nothing;
+    // all possible variants are shown through «/» and the person chooses one in the popup
+    var prepAfter = {}, genOcc = 0;
+    var isGen = function(k){
+      var it = items[k];
+      if(!it || !it.w || it.unk) return false;
+      var rr = rel(k), byCl = (it.cl || []).some(function(x){ return !!x.c && x.c.charAt(0) === "g" && (x.k === "noun" || x.k === "adj" || x.k === "pron"); });
+      if(rr === "noun") return byCl;
+      if(rr === "adj" || rr === "det" || rr === "pron") return byCl || /(ої|ьої|ого|ього|еї|их|іх)$/.test(norm(it.src));
+      return false;
+    };
+    var genPhrase = function(j){
+      var k = j, n = 0;
+      while(n++ < 4 && gap(k, k + 2)){
+        var t = k + 2, rr = rel(t);
+        if(rr === "noun") return isGen(t) ? t : -1;
+        if((rr === "adj" || rr === "det" || rr === "pron") && isGen(t)){ k = t; continue; }
+        return -1;
+      }
+      return -1;
+    };
+    // with the preposition the words of the genitive phrase stand in the nominative (the same number): «Saav ve Sitono:esno», not «…:esno'ło»
+    var toNom = function(k){
+      var it = items[k], gc = (it.cl || []).filter(function(x){ return !!x.c && x.c.charAt(0) === "g" && !!x.w; })[0] || (it.cl || []).filter(function(x){ return !!x.w; })[0];
+      if(!gc) return;
+      var pl = gc.c ? gc.c.charAt(1) === "p" : /(их|іх)$/.test(norm(it.src)), c = pl ? "np" : "ns", form;
+      if(gc.k === "noun" && !gc.w.parent) form = nounForm(gc.w, c);
+      else { var tf = (gc.w.forms || []).filter(function(f){ return f.c === c; })[0]; form = tf ? formSi(gc.w, tf) : gc.w.si; }
+      if(!form) return;
+      it.text = matchCase(form, it.src); it.cls = ""; it.cl = [{k: gc.k, c: c, w: gc.w}];
+      it.info = {src: it.src, amb: false, why: [], alts: [{text: it.text, id: "f", label: "називний відмінок (після прийменника)", on: true, rel: false, from: fromText(gc.w)}], hy: "Після прийменника слово стоїть у називному відмінку."};
+    };
+    var genChoice = function(j){
+      var it = items[j], prep = (endings.prepgen || "").trim();
+      if(genPhrase(j) < 0) return "fall";
+      // the head noun is not in the genitive because of its genitive modifier: if it was read as a genitive form, the best other form of the same word is taken («закони» stays plural nominative)
+      var hcl = it.cl || [], gform = hcl.filter(function(x){ return !!x.c && x.c.charAt(0) === "g" && !!x.si; });
+      var cur = norm(it.text.split(" / ")[0] || "");
+      if(gform.some(function(x){ return norm(x.si) === cur; })){
+        var ng = hcl.filter(function(x){ return !!x.c && x.c.charAt(0) !== "g" && !!x.si && x.k === "noun"; });
+        ng.sort(function(a, b){ return (b.c.charAt(0) === "n" ? 1 : 0) - (a.c.charAt(0) === "n" ? 1 : 0); });
+        if(ng.length){ it.text = typeof caseFor === "function" ? caseFor(ng[0], ng[0].si, it.src) : matchCase(ng[0].si, it.src); it.cl = [ng[0]]; }
+      }
+      var aOk = gap(j, j + 2) && rel(j + 2) === "adj";
+      var opts = [];
+      if(prep) opts.push(["p", "прийменник «" + prep + "»", prep]);
+      if(aOk) opts.push(["a", "'a", "'a (як для прикметника)"]);
+      if(!opts.length) return "fall";
+      opts.push(["n", "", "нічого не додавати"]);
+      var key = "g:" + (genOcc++) + "|" + norm(it.src), ov = overrides[key], pick = opts.filter(function(o){ return o[0] === ov; })[0];
+      if(pick){
+        if(pick[0] === "p"){
+          prepAfter[j] = prep;
+          for(var gk = j + 2, ge = genPhrase(j); gk <= ge; gk += 2) toNom(gk);
+          return "skip";
+        }
+        if(pick[0] === "a") apos[j] = 1;        // chosen by the person: the ending 'a is put whatever the agreement says
+        return "skip";
+      }
+      var alts = opts.map(function(o){
+        var t = o[0] === "p" ? it.text + " " + o[2] : o[0] === "a" ? it.text + "'a" : it.text;
+        return {text: t, id: o[0], label: o[0] === "p" ? o[1] : o[2], on: false, rel: false, from: ""};
+      });
+      it.text = alts.map(function(a){ return a.text; }).join(" / "); it.cls = "amb";
+      it.info = {src: it.src, key: key, amb: true, why: [], alts: alts, hy: "Після «" + it.src + "» стоїть слово чи словосполучення в родовому відмінку: клікніть на слово й оберіть, що додати."};
+      return "skip";
+    };
     var ambOcc = 0;
     var decideMark = function(j, r){
       var it = items[j], base = pronMark(it, r);
@@ -2238,6 +2314,7 @@ var FIREBASE_CONFIG = {
         }
         continue;
       }
+      if(r === "noun" && !items[j].unk && genChoice(j) === "skip") continue;
       var kn2 = (r === "noun" || r === "pron" || r === "subj") && !items[j].unk ? skipW(j, SKIP_N) : j;
       // an adjective with a noun after it («ти потужна людина», «вона красива дівчина»): the subject still takes 'a, the colon between the adjective and its noun stays.
       // Words between the subject and the adjective are moved after the noun. Not when a verb follows the noun («я червоний олівець купив»: an object)
@@ -2336,7 +2413,7 @@ var FIREBASE_CONFIG = {
       var t = apos[i] ? it.text.split(" / ").map(function(x){ return x + "'a"; }).join(" / ") : hyph[i] ? it.text.split(" / ").map(function(x){ return x + DASH; }).join(" / ") : it.text;
       return spanOf(it.info, it.src, t, it.cls);
     };
-    var wordOut = function(k){ return rw(items[k], k) + (colon[k] ? ":" : "") + (cvv[k] ? "-" : ""); };
+    var wordOut = function(k){ return rw(items[k], k) + (colon[k] ? ":" : "") + (cvv[k] ? "-" : "") + (prepAfter[k] ? ' <span class="si">' + esc(prepAfter[k]) + '</span>' : ""); };
     // the words moved after word i, in the same order (a moved word can have its own moved words); the marks «:» and «-» keep the next word glued
     var tail = function(i){
       var o = "", glue = false;
@@ -3067,7 +3144,7 @@ var FIREBASE_CONFIG = {
     clearTimeout(endT); endT = setTimeout(persistEndings, 400); refresh();
   });
   function endTab(name){
-    [["main", "endMain", "endTabMain"], ["pron", "endPronBox", "endTabPron"], ["case", "endCaseBox", "endTabCase"], ["imp", "endImpBox", "endTabImp"]].forEach(function(t){
+    [["main", "endMain", "endTabMain"], ["pron", "endPronBox", "endTabPron"], ["case", "endCaseBox", "endTabCase"], ["imp", "endImpBox", "endTabImp"], ["prep", "endPrepBox", "endTabPrep"]].forEach(function(t){
       $(t[1]).hidden = t[0] !== name;
       $(t[2]).setAttribute("aria-pressed", t[0] === name ? "true" : "false");
     });
@@ -3076,6 +3153,7 @@ var FIREBASE_CONFIG = {
   $("endTabPron").onclick = function(){ endTab("pron"); };
   $("endTabCase").onclick = function(){ endTab("case"); };
   $("endTabImp").onclick = function(){ endTab("imp"); };
+  $("endTabPrep").onclick = function(){ endTab("prep"); };
   /* ---------- editor of extra tenses ---------- */
   var tenseSig = null;
   function newTid(){ return "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
@@ -3201,7 +3279,7 @@ var FIREBASE_CONFIG = {
       var el = $("end_" + r.k);
       if(document.activeElement !== el) el.value = endings[r.k] || "";
     });
-    ["adjcmp", "adjsup", "advend", "adjnom", "futword", "condword", "numro", "numso", "numfan", "numthou", "nummil", "numbil", "qword", "ity", "imy", "ivy", "pronhe", "pronhe_g", "pronhe_d", "pronhe_a", "pronhe_i", "pronhe_l"].forEach(function(k){
+    ["adjcmp", "adjsup", "advend", "adjnom", "futword", "condword", "numro", "numso", "numfan", "numthou", "nummil", "numbil", "qword", "prepgen", "ity", "imy", "ivy", "pronhe", "pronhe_g", "pronhe_d", "pronhe_a", "pronhe_i", "pronhe_l"].forEach(function(k){
       var el = $("end_" + k);
       if(el && document.activeElement !== el) el.value = endings[k] || "";
     });
