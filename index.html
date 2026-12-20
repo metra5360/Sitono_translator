@@ -222,7 +222,7 @@ li span{overflow-wrap:anywhere}
         <option value="f">жіночий</option>
         <option value="n">середній</option>
       </select>
-      <label style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer"><input type="checkbox" id="sameChk" style="width:auto;margin:0"> Є два (або більше) відмінки з однаковою формою: життя, щастя, здоров'я</label>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer"><input type="checkbox" id="sameChk" style="width:auto;margin:0"> Є два (або більше) відмінки з однаковою формою: життя, щастя, здоров'я, модернізації (однина й множина): усі варіанти показуються й ви обираєте клацанням</label>
       <p class="note" style="margin:4px 0 0">Для такого слова переклад показує всі варіанти (наприклад, називний і родовий через « / »), а не один за контекстом.</p>
     </div>
     <div id="derBox" hidden>
@@ -511,7 +511,12 @@ var FIREBASE_CONFIG = {
   }
   // one shared ending per case for nouns, adjectives and pronouns
   function draw(kind, k){ return (((endings.all || {})[k]) || "").trim(); }
-  function dend(kind, k){ return ev(draw(kind, k)); }
+  // there is no accusative in Sitono: the accusative is always the nominative of the same number («бачу подорож» = the form of «подорож»)
+  function dend(kind, k, w){
+    if(k === "as") return w ? (w.nom || "") : null;      // the singular nominative is the word itself: its own ending
+    if(k === "ap") k = "np";
+    return ev(draw(kind, k));
+  }
   function ni0same(w){ return !!w.same; }
   function addDecl(w, kind, addExact){
     var stemSi = siStem(w.si, w.nom);
@@ -525,7 +530,7 @@ var FIREBASE_CONFIG = {
         [ni.obl, ni.plu].forEach(function(x){ x = norm(x || ""); if(x && stems.indexOf(x) < 0) stems.push(x); });
         if(ni.f) Object.keys(ni.f).forEach(function(kk){
           if(kk[0] === "v") return;
-          var k2 = kk[0] === "l" ? "g" + kk[1] : kk, e = dend(kind, k2);   // locative = genitive
+          var k2 = kk[0] === "l" ? "g" + kk[1] : kk, e = dend(kind, k2, w);   // locative = genitive
           if(e !== null) addExact(norm(ni.f[kk]), stemSi + e, k2);
         });
       }
@@ -533,7 +538,7 @@ var FIREBASE_CONFIG = {
       if(kind === "noun" && ni0same(w)){
         var nis = nounInfo(w), lemS = n;
         CKEYS.forEach(function(ck){
-          var e2 = dend(kind, ck.k), f2;
+          var e2 = dend(kind, ck.k, w), f2;
           if(e2 === null) return;
           f2 = inflNoun(lemS, ck.k, nis.gender, nis.obl, nis.plu, nis);
           if(f2) addExact(norm(f2), stemSi + e2, ck.k);
@@ -546,7 +551,7 @@ var FIREBASE_CONFIG = {
       }
       // singular cases first, so an ambiguous form (зими) is read as singular
       CKEYS.filter(function(c){ return c.k[1] === "s"; }).concat(CKEYS.filter(function(c){ return c.k[1] === "p"; })).forEach(function(ck){
-        var e = dend(kind, ck.k);
+        var e = dend(kind, ck.k, w);
         if(e === null) return;
         (UK_END[kind][ck.k] || []).forEach(function(ue){
           stems.forEach(function(st){
@@ -570,7 +575,7 @@ var FIREBASE_CONFIG = {
     if(f.c && f.c[0] === "l") f = {uk: f.uk, si: f.si, c: "g" + f.c[1]};   // locative = genitive
     if(f.c && k === "verb"){ var ve = ev(endings[f.c]); if(ve !== null) return siStem(w.si, endings.inf) + ve; }
     if(f.c && (k === "noun" || k === "adj" || k === "pron")){
-      var e = dend(k, f.c);
+      var e = dend(k, f.c, w);
       if(e !== null) return siStem(w.si, w.nom) + e;
     }
     return w.si;
@@ -973,7 +978,9 @@ var FIREBASE_CONFIG = {
   function setOf(str){ var o = Object.create(null); str.split(" ").forEach(function(w){ o[w.replace(/'/g, "")] = 1; }); return o; }
   var PL = setOf("ці ті усі всі мої твої свої наші ваші їхні деякі інші самі такі різні обидва обидві які два дві три чотири");
   var SG = setOf("цей ця той мій моя моє твій твоя твоє свій своя своє наш наша наше ваш ваша ваше їхній їхня їхнє один одна одне кожен кожна кожне весь вся жоден жодна жодне");
-  var QU = setOf("кілька декілька багато чимало небагато мало скільки п'ять шість сім вісім дев'ять десять");
+  // prepositions that always need the genitive (з / із / зі are not here: they go with the genitive and with the instrumental)
+var GENPREP = setOf("від до для без біля коло навколо довкола серед поза крім проти після замість внаслідок протягом упродовж впродовж поблизу");
+var QU = setOf("кілька декілька багато чимало небагато мало скільки п'ять шість сім вісім дев'ять десять");
   var PERSON = {"я":"ya","ти":"ty","він":"vin","вона":"vin","воно":"vin","ми":"my","ви":"vy","вони":"vony"};
   var CC = Object.create(null);
   function cc(ws, list){ ws.split(" ").forEach(function(w){ CC[w] = list; }); }
@@ -1064,6 +1071,7 @@ var FIREBASE_CONFIG = {
         if(PL[w]){ cu.n.p += 4 * f; cu.why.push("«" + w + "» вказує на множину"); }
         if(SG[w]){ cu.n.s += 4 * f; cu.why.push("«" + w + "» вказує на однину"); }
         if(QU[w]){ cu.n.p += 3 * f; addC("g", 3 * f); cu.why.push("слово кількості «" + w + "»"); }
+        if(GENPREP[w]){ addC("g", 4 * f); cu.why.push("прийменник «" + w + "» вимагає родового відмінка"); }
         if(PERSON[w]){ cu.v[PERSON[w]] = (cu.v[PERSON[w]] || 0) + 5 * f; cu.why.push("підмет «" + w + "» визначає особу дієслова"); }
       }
       ["adj", "pron", "noun"].forEach(function(kind){
@@ -1114,12 +1122,12 @@ var FIREBASE_CONFIG = {
     // a word marked as having identical cases: all its variants are shown, whatever the context says
     if(best.x.w && best.x.w.same){
       arr.forEach(function(a){
-        if(a.x.w !== best.x.w || isRel(a.x) || outOf(a.x) === outOf(best.x) || (a.x.c || "")[1] !== (best.x.c || "")[1]) return;
+        if(a.x.w !== best.x.w || isRel(a.x) || outOf(a.x) === outOf(best.x)) return;   // every case and number with a different sitonian form: «модернізації» is the genitive singular and the nominative plural
         if(set.every(function(y){ return outOf(y) !== outOf(a.x); })) set.push(a.x);
       });
       if(set.length > 1) amb = true;
     }
-    return {best: best.x, amb: amb, set: set.slice(0, 4)};
+    return {best: best.x, amb: amb, set: set.slice(0, 6)};
   }
   function pickCand(list, cu){ return decide(list, cu, null, function(c){ return c.si || c.uk; }).best; }
  
@@ -1188,7 +1196,7 @@ var FIREBASE_CONFIG = {
         var stemS = siStem(w.si, w.nom), stems = ukStems(lem, k);
         if(k === "noun"){ var ni2 = nounInfo(w); [ni2.obl, ni2.plu].forEach(function(x){ x = norm(x || ""); if(x && stems.indexOf(x) < 0) stems.push(x); }); }
         CKEYS.forEach(function(ck){
-          var e = dend(k, ck.k);
+          var e = dend(k, ck.k, w);
           if(e === null) return;
           (UK_END[k][ck.k] || []).forEach(function(ue){
             if(!ue || u.length - ue.length < 2 || u.slice(-ue.length) !== ue) return;
@@ -1962,7 +1970,7 @@ var FIREBASE_CONFIG = {
         var st = siStem(w.si, w.nom);
         CKEYS.forEach(function(ck){
           if(ck.k === "ns" || k === "adj") return;
-          var e = dend(k, ck.k);
+          var e = dend(k, ck.k, w);
           if(e === null) return;
           var f = k === "noun" ? (function(){ var ni = nounInfo(w); return inflNoun(lem, ck.k, ni.gender, ni.obl, ni.plu, ni); })() : lem;
           if(f) rreg(st + e, f, ck.k, k, w, k === "noun");
@@ -2157,6 +2165,8 @@ var FIREBASE_CONFIG = {
     if(only("adj")) return "adj";
     if(only("verb") || BYNUM[t] !== undefined) return "verb";
     if(only("pron")) return "pron";
+    // a word that is in the dictionary both as an adjective and as a noun («необхідною», «фінансові») is read as the adjective
+    if(it.ks.indexOf("adj") > -1 && it.ks.indexOf("noun") > -1 && it.ks.every(function(x){ return x === "adj" || x === "noun"; })) return "adj";
     return it.ks.indexOf("noun") > -1 ? "noun" : "";
   }
   // the adjective must agree with the noun in number and case
@@ -2168,7 +2178,15 @@ var FIREBASE_CONFIG = {
   /* adjective + noun -> «adj:noun» (no space); noun or pronoun + adjective -> «noun'a adj»; «це» + noun or adjective -> «це'a ...» (also «це є ...») */
   function hyRender(items){
     var gap = function(a, b){ return a >= 0 && b < items.length && b === a + 2 && items[a].w && items[b].w && items[a + 1].sep !== undefined && /^\s+$/.test(items[a + 1].sep); };
-    var rel = function(k){ return k >= 0 && k < items.length ? hyRole(items[k]) : ""; };
+    var rel = function(k){
+      var r0 = k >= 0 && k < items.length ? hyRole(items[k]) : "";
+      // «Фінансові проблеми»: a word that can be an adjective or a noun, followed by a noun that agrees with it, is the adjective
+      if(r0 === "noun" && items[k].ks.indexOf("adj") > -1 && k + 2 < items.length && items[k + 1].sep !== undefined && /^\s+$/.test(items[k + 1].sep) && items[k + 2].w){
+        var nx = items[k + 2];
+        if(hyRole(nx) === "noun" && nx.ks.every(function(x){ return x === "noun"; }) && hyAgree(items[k], nx)) return "adj";
+      }
+      return r0;
+    };
     var colon = {}, apos = {}, hyph = {}, skip = {}, j, DASH = ":";   // DASH: the colon after a possessive or other pronoun-like word
     // a FORM of a pronoun (мене, тобі, мого…: not the nominative) before a noun or an adjective takes no 'a;
     // a form of a possessive pronoun (мого, твоєму, нашої, його, її…) takes «-» instead of 'a
@@ -2186,7 +2204,8 @@ var FIREBASE_CONFIG = {
       var it = items[k];
       if(!it || !it.w || it.unk) return false;
       var rr = rel(k), byCl = (it.cl || []).some(function(x){ return !!x.c && x.c.charAt(0) === "g" && (x.k === "noun" || x.k === "adj" || x.k === "pron"); });
-      if(rr === "noun") return byCl;
+      // a noun of the type «населення», «життя», «питання»: the nominative and the genitive look the same, the dictionary may know only one of them
+      if(rr === "noun") return byCl || /(ння|ття)$/.test(norm(it.src));
       if(rr === "adj" || rr === "det" || rr === "pron") return byCl || /(ої|ьої|ого|ього|еї|их|іх)$/.test(norm(it.src));
       return false;
     };
@@ -2217,12 +2236,16 @@ var FIREBASE_CONFIG = {
       // the head noun is not in the genitive because of its genitive modifier: if it was read as a genitive form, the best other form of the same word is taken («закони» stays plural nominative)
       var hcl = it.cl || [], gform = hcl.filter(function(x){ return !!x.c && x.c.charAt(0) === "g" && !!x.si; });
       var cur = norm(it.text.split(" / ")[0] || "");
-      if(gform.some(function(x){ return norm(x.si) === cur; })){
+      // only for the first word of a sentence: a noun after a preposition or after another noun can really be in the genitive («від модернізації шкільної освіти»)
+      var startsSent = j < 2 || !items[j - 2].w || /[.!?…]/.test(items[j - 1].sep || "");
+      if(startsSent && gform.some(function(x){ return norm(x.si) === cur; })){
         var ng = hcl.filter(function(x){ return !!x.c && x.c.charAt(0) !== "g" && !!x.si && x.k === "noun"; });
         ng.sort(function(a, b){ return (b.c.charAt(0) === "n" ? 1 : 0) - (a.c.charAt(0) === "n" ? 1 : 0); });
         if(ng.length){ it.text = typeof caseFor === "function" ? caseFor(ng[0], ng[0].si, it.src) : matchCase(ng[0].si, it.src); it.cl = [ng[0]]; }
       }
       var aOk = gap(j, j + 2) && rel(j + 2) === "adj";
+      // the head noun with several possible forms (cases): the person chooses the form first, then what to add after it
+      if(it.info && it.info.amb) return "skip";
       var opts = [];
       if(prep) opts.push(["p", "прийменник «" + prep + "»", prep]);
       if(aOk) opts.push(["a", "'a", "'a (як для прикметника)"]);
@@ -2279,7 +2302,8 @@ var FIREBASE_CONFIG = {
     // between a noun and its adjective: «не» stays in place («життя'a не погане»); another word (дуже, ще…) is moved after the adjective («життя'a погане дуже»);
     // after «це» also «є» stays in place. Verbs, nouns, pronouns, adjectives and conjunctions between them stop the rule.
     var STOPW = {"і": 1, "й": 1, "та": 1, "а": 1, "але": 1, "або": 1, "чи": 1, "що": 1, "щоб": 1, "бо": 1, "якщо": 1, "коли": 1, "як": 1, "ніби": 1, "мов": 1};
-    var canMove = function(it){ return !!it && it.sep === undefined && !!it.w && !it.unk && it.n === 1 && hyRole(it) === "" && !STOPW[norm(it.src)]; };
+    var PREPS = setOf("в у на з із зі від до для по про при під над за без через між перед біля коло навколо серед крізь понад проти щодо згідно задля завдяки внаслідок протягом упродовж впродовж після понад поза поміж");
+    var canMove = function(it){ return !!it && it.sep === undefined && !!it.w && !it.unk && it.n === 1 && hyRole(it) === "" && !STOPW[norm(it.src)] && !PREPS[norm(it.src)]; };
     var skipW = function(k, stay){ while(gap(k, k + 2) && (stay[norm(items[k + 2].src)] || canMove(items[k + 2]))) k += 2; return k; };
     var SKIP_N = {"не": 1}, SKIP_THIS = {"не": 1, "є": 1}, mv = {}, after = {};
     var markMoved = function(j0, ke, stay, tgt){
@@ -2306,8 +2330,14 @@ var FIREBASE_CONFIG = {
       }
       if(r === "det" && !items[j].unk && (possWord(items[j]) || pronDet(items[j]))){
         // a possessive or other pronoun-like word («мій рік», «цей рік», «кожен день»): the dash before a noun or an adjective
-        var kd = skipW(j, SKIP_N), rd = rel(kd + 2);
-        if(gap(kd, kd + 2) && (rd === "noun" || rd === "adj")){
+        var kd = skipW(j, SKIP_N), rd = rel(kd + 2), okNext = rd === "noun";
+        if(rd === "adj"){
+          // його / її / їх can be a pronoun («вважає її необхідною»): with an adjective only, without a noun after it, there is no possessive meaning and no colon
+          var amb3 = /^(його|її|їх)$/.test(norm(items[j].src)), q3 = kd + 2;
+          while(gap(q3, q3 + 2) && rel(q3) === "adj" && rel(q3 + 2) === "adj") q3 += 2;
+          okNext = !amb3 || (gap(q3, q3 + 2) && rel(q3 + 2) === "noun");
+        }
+        if(gap(kd, kd + 2) && okNext){
           hyph[j] = 1; if(kd === j) skip[j + 1] = 1;
           var mvD = markMoved(j, kd, SKIP_N);
           if(items[j].info) items[j].info.hy = "Додано «:» замість 'a (" + (possWord(items[j]) ? "присвійний займенник" : "займенник") + "): після слова " + (kd > j ? "" : "одразу ") + "стоїть " + (rd === "adj" ? "прикметник" : "іменник") + " «" + items[kd + 2].src + "»." + (mvD ? " Слова " + mvD + " перенесено після нього." : "");
@@ -3128,6 +3158,7 @@ var FIREBASE_CONFIG = {
   $("declRows").innerHTML = CLASSES.map(function(cl){
     return '<h3>' + cl[1] + '</h3><div class="erow3"><span></span><span class="note">однина</span><span class="note">множина</span></div>' +
       CASES.map(function(c){
+        if(c[0] === "a") return '<div class="erow3"><span>' + c[1] + '</span><span class="note" style="grid-column:span 2">збігається з називним: знахідного відмінка в Sitono немає</span></div>';
         return '<div class="erow3"><span>' + c[1] + '</span>' + ["s","p"].map(function(n){
           if(c[0] === "n" && n === "s") return '<span class="note">у кожного слова своє</span>';
           var k = cl[0] + "." + c[0] + n;
